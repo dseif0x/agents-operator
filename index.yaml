@@ -3,7 +3,7 @@ entries:
   agents-operator:
   - apiVersion: v2
     appVersion: 3.11.8
-    created: "2026-11-29T23:26:27.83302597Z"
+    created: "2026-11-29T23:29:35.402390314Z"
     dependencies:
     - condition: postgresql.enabled
       name: postgresql
@@ -11,7 +11,7 @@ entries:
       version: 18.12.4
     description: Mission control for AI coding agents. One pod per session with its
       own PVC, the agent's real terminal streamed to the browser.
-    digest: bcc155a88fa53b2ab6e9565b306665b21fd0f475486f0b29006457b1719fc541
+    digest: 10cd26931eec5549418e0fc35a068969661e7e2511a2529cbcb4e88257858313
     home: https://github.com/dseif0x/agents-operator
     keywords:
     - ai
@@ -2185,4 +2185,4 @@ entries:
     urls:
     - https://github.com/dseif0x/agents-operator/releases/download/agents-operator-1.0.0/agents-operator-1.0.0.tgz
     version: 1.0.0
-generated: "2026-11-29T23:26:27.828506503Z"
+generated: "2026-11-29T23:29:35.396957825Z"
