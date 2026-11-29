@@ -115,9 +115,11 @@ jobs:
           path: |
             go-build-cache
             go-mod-cache
-          key: go-${{ matrix.name }}-${{ matrix.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          # Keyed by go.sum only: on a hit the cache isn't extracted and saved
+          # again (that took ~50 s). It goes stale for our own packages until
+          # go.sum changes, but the dependencies, most of the build, stay warm.
+          key: go-${{ matrix.name }}-${{ matrix.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ matrix.name }}-${{ matrix.arch }}-${{ hashFiles('go.sum') }}-
             go-${{ matrix.name }}-${{ matrix.arch }}-
       - uses: reproducible-containers/buildkit-cache-dance@v3
         with:
