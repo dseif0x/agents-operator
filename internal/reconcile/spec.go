@@ -318,6 +318,9 @@ func BuildPod(s *store.Session, cfg Config) *corev1.Pod {
 	if s.Handle != "" {
 		env = append(env, corev1.EnvVar{Name: runner.EnvHandle, Value: s.Handle})
 	}
+	if s.WorkDir != "" {
+		env = append(env, corev1.EnvVar{Name: runner.EnvWorkDir, Value: s.WorkDir})
+	}
 	// The service checked the definition; one that no longer parses (a row
 	// edited by hand) is left out rather than started under a bad name.
 	if s.AgentDefinition != "" {

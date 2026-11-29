@@ -92,6 +92,8 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
   const [name, setName] = useState("");
   const [agent, setAgent] = useState("claude");
   const [repos, setRepos] = useState("");
+  // Where the agent starts under /workspace; fixed when the session is created.
+  const [workDir, setWorkDir] = useState("");
   const [imageTag, setImageTag] = useState("");
   const [pvcSize, setPvcSize] = useState("");
   const [storageClass, setStorageClass] = useState("");
@@ -167,6 +169,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
         setName(s.name);
         setAgent(s.agent);
         setRepos(s.repos.map((r) => [r.url, r.branch, r.path].filter(Boolean).join(" ")).join("\n"));
+        setWorkDir(s.work_dir || "");
         setImageTag(s.image_tag);
         setPvcSize(s.pvc_size);
         setStorageClass(s.storage_class);
@@ -414,8 +417,17 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
           spellcheck={false}
         />
         <div class="muted" style="font-size:12px;margin-top:3px">
-          Each repo is cloned into <code>/workspace/&lt;directory&gt;</code> (default: the repo name). The agent starts in <code>/workspace</code> next to an
-          AGENTS.md that lists them. Leave empty for a blank workspace.
+          Each repo is cloned into <code>/workspace/&lt;directory&gt;</code> (default: the repo name).{" "}
+          {editing ? (
+            <>
+              This agent starts in <code>/workspace{workDir ? "/" + workDir : ""}</code>; changing the list does not move it.
+            </>
+          ) : (
+            <>
+              With exactly one repo the agent starts inside it, otherwise in <code>/workspace</code> next to an AGENTS.md that lists them. Leave empty
+              for a blank workspace.
+            </>
+          )}
         </div>
         <div class="checkbox">
           <input id="auto" type="checkbox" checked={autonomous} onChange={(e) => setAutonomous((e.target as HTMLInputElement).checked)} />

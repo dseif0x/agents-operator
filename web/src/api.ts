@@ -52,6 +52,8 @@ export interface Session {
   persona: string;
   /** Immutable chat handle ("eager_turing"); mentions are @handle. */
   handle: string;
+  /** Directory under /workspace the agent starts in; "" = /workspace. Fixed at creation. */
+  work_dir: string;
   /** OpenCode only: agent definition (Markdown with front matter) started with --agent. */
   agent_definition: string;
   /** What kubectl in the pod may do: nothing, read the cluster, also write in k8s_namespaces, or own a sandbox cluster. */

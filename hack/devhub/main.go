@@ -217,6 +217,7 @@ func (p *localPods) start(sess *store.Session) error {
 		runner.EnvSessionName+"="+sess.Name,
 		runner.EnvHandle+"="+sess.Handle,
 		runner.EnvPersona+"="+sess.Persona,
+		runner.EnvWorkDir+"="+sess.WorkDir,
 		runner.EnvRepos+"=[]",
 	)
 	cmd.Env = append(cmd.Env, p.env...)

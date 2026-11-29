@@ -122,7 +122,7 @@ func run() int {
 	defer proc.Close()
 
 	hooks := &server.Hooks{Log: log}
-	chat := &server.Chat{Proc: proc, Agent: *agent, Home: ws.HomeDir(), Roots: []string{ws.Root, ws.TempDir()}, OnSkills: ws.writeSkills, Log: log}
+	chat := &server.Chat{Proc: proc, Agent: *agent, Home: ws.HomeDir(), Dir: ws.WorkDir(), Roots: []string{ws.Root, ws.TempDir()}, OnSkills: ws.writeSkills, Log: log}
 	var conv *convo.Session
 	if convoMode {
 		conv = &convo.Session{
@@ -334,11 +334,33 @@ func (w *Workspace) HomeDir() string { return filepath.Join(w.Root, "home") }
 func (w *Workspace) TempDir() string { return filepath.Join(os.TempDir(), "agent") }
 
 // WorkDir is the directory the agent starts in: the workspace root, where
-// AGENTS.md lives and every repository is a subdirectory. Falls back to the
-// current directory when the root does not exist.
+// AGENTS.md lives and every repository is a subdirectory, or the one
+// directory below it the session was created with (AGENT_WORKDIR). That
+// directory is made again when it is gone, as Bootstrap does for every
+// repository: Claude Code keeps its conversations per working directory, so
+// a session that silently moved to the root could not resume its own. Falls
+// back to the root when it cannot be made, and to the current directory
+// when the root does not exist.
 func (w *Workspace) WorkDir() string {
-	if st, err := os.Stat(w.Root); err == nil && st.IsDir() {
+	if st, err := os.Stat(w.Root); err != nil || !st.IsDir() {
+		return ""
+	}
+	if dir := w.startDir(); dir != w.Root {
+		if err := os.MkdirAll(dir, 0o755); err == nil {
+			return dir
+		}
+	}
+	return w.Root
+}
+
+// startDir is where the hub asked the agent to start, whether or not the
+// directory exists: Root, or Root/<AGENT_WORKDIR>. Like a repository path
+// the name is a single safe directory name; anything else is ignored, so a
+// compromised hub cannot point the agent outside /workspace.
+func (w *Workspace) startDir() string {
+	name := os.Getenv(runner.EnvWorkDir)
+	if !safePathRE.MatchString(name) || name == "home" {
 		return w.Root
 	}
-	return ""
+	return filepath.Join(w.Root, name)
 }

@@ -188,7 +188,8 @@ type Credential struct {
 }
 
 // Repo is one repository checked out into /workspace/<Path> on first boot.
-// The agent starts in /workspace itself, one level above every repo.
+// The agent starts in /workspace, one level above every repo, or in the
+// session's WorkDir.
 type Repo struct {
 	URL    string `json:"url"`
 	Branch string `json:"branch,omitempty"`
@@ -237,6 +238,12 @@ type Session struct {
 	// Handle is the session's immutable chat name ("eager_turing"), unique
 	// per owner; chat mentions store it. Set once, never updated.
 	Handle string
+	// WorkDir is the directory under /workspace the agent starts in: the
+	// repository's directory for a session created with exactly one, empty
+	// for /workspace itself (every session from before the column, and
+	// sessions created with no or several repositories). Set once, never
+	// updated: Claude Code keeps its conversations per working directory.
+	WorkDir string
 	// AgentDefinition is an OpenClaude agent definition (Markdown with
 	// front matter, see internal/agentdef) the session starts with --agent.
 	AgentDefinition string

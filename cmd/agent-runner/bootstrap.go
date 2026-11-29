@@ -248,16 +248,23 @@ func (w *Workspace) AgentsFile() string { return filepath.Join(w.Root, "AGENTS.m
 
 // writeAgentsFile generates /workspace/AGENTS.md (and a CLAUDE.md twin,
 // since Claude Code only reads that name) describing the environment and
-// the cloned repositories. The agent starts in /workspace, so Codex and
-// OpenCode find AGENTS.md and Claude Code finds CLAUDE.md in the working
-// directory. The same content also goes into each CLI's global
-// instructions file (created only when absent or previously generated).
+// the cloned repositories. An agent that starts in /workspace finds them in
+// its working directory: Codex and OpenCode AGENTS.md, Claude Code
+// CLAUDE.md. One that starts in a repository (startDir) is a level below:
+// Claude Code reads CLAUDE.md in every directory above its own as well,
+// Codex and OpenCode stop at the repository. The same content also goes
+// into each CLI's global instructions file (created only when absent or
+// previously generated), which all three read wherever they start.
 func (w *Workspace) writeAgentsFile(repos []store.Repo) error {
 	var b strings.Builder
 	b.WriteString(agentsMarker + "\n")
 	b.WriteString("# Your workspace\n\n")
 	b.WriteString("You are running inside an agents-operator session: a Kubernetes pod created for this task, with its own persistent volume mounted at `" + w.Root + "`.\n\n")
-	b.WriteString("You start in `" + w.Root + "`, which is not a git repository itself; the repositories below are subdirectories. `cd` into one before running git or project commands.\n\n")
+	if start := w.startDir(); start != w.Root {
+		b.WriteString("You start in `" + start + "`, the repository this session was created for. `" + w.Root + "` above it is not a git repository itself; repositories added later are cloned there, next to this one.\n\n")
+	} else {
+		b.WriteString("You start in `" + w.Root + "`, which is not a git repository itself; the repositories below are subdirectories. `cd` into one before running git or project commands.\n\n")
+	}
 	b.WriteString("## Repositories\n\n")
 	if len(repos) == 0 {
 		b.WriteString("No repository was cloned. `" + w.Root + "` is an empty workspace.\n")
@@ -356,8 +363,8 @@ func (w *Workspace) writeAgentsFile(repos []store.Repo) error {
 	if err := os.WriteFile(w.AgentsFile(), []byte(content), 0o644); err != nil {
 		return err
 	}
-	// The CLAUDE.md twin in the working directory and the global
-	// instruction files: only touch ours.
+	// The CLAUDE.md twin in the workspace and the global instruction
+	// files: only touch ours.
 	home := w.HomeDir()
 	for _, p := range []string{
 		filepath.Join(w.Root, "CLAUDE.md"),
@@ -526,6 +533,10 @@ func (w *Workspace) prepareCLIConfig(name, cli string, haveAuth bool, apiKey str
 	dirs := []string{w.Root}
 	for _, r := range repos {
 		dirs = append(dirs, filepath.Join(w.Root, r.Path))
+	}
+	// Where the agent starts, also once its repository has left the list.
+	if start := w.startDir(); !slices.Contains(dirs, start) {
+		dirs = append(dirs, start)
 	}
 	for _, d := range dirs {
 		p, _ := projects[d].(map[string]any)

@@ -76,6 +76,7 @@ func exercise(t *testing.T, st Store) {
 		NodeSelector: map[string]string{"kubernetes.io/arch": "amd64"},
 		Tolerations:  []config.Toleration{{Key: "gpu", Operator: "Exists"}},
 		Env:          map[string]string{"FOO": "bar"},
+		WorkDir:      "r",
 	}
 	if err := st.Sessions().Create(ctx, s); err != nil {
 		t.Fatal(err)
@@ -85,7 +86,7 @@ func exercise(t *testing.T, st Store) {
 		t.Fatal(err)
 	}
 	if g.Name != "one" || g.Generation != 1 || len(g.Repos) != 1 || g.Repos[0].Path != "r" || g.Repos[0].Branch != "main" || g.Resources.Limits.Memory != "1Gi" || g.NodeSelector["kubernetes.io/arch"] != "amd64" ||
-		len(g.Tolerations) != 1 || g.Env["FOO"] != "bar" || !g.Autonomous || g.LastOutputAt != nil || g.RuntimeClass != "gvisor" || g.K8sAccess != K8sAccessNamespace || len(g.K8sNamespaces) != 2 || g.K8sNamespaces[1] != "staging" {
+		len(g.Tolerations) != 1 || g.Env["FOO"] != "bar" || !g.Autonomous || g.LastOutputAt != nil || g.RuntimeClass != "gvisor" || g.K8sAccess != K8sAccessNamespace || len(g.K8sNamespaces) != 2 || g.K8sNamespaces[1] != "staging" || g.WorkDir != "r" {
 		t.Fatalf("round trip lost data: %+v", g)
 	}
 	if err := st.Sessions().Create(ctx, &Session{OwnerID: adm.ID, Name: "two", Agent: "codex", PVCSize: "1Gi", State: StateStopped}); err != nil {
@@ -109,8 +110,9 @@ func exercise(t *testing.T, st Store) {
 	edited.Repos = append(edited.Repos, Repo{URL: "https://example.com/two.git", Path: "two"})
 	edited.Env = map[string]string{"A": "b"}
 	edited.State = StateRunning // ignored
+	edited.WorkDir = "two"      // ignored: fixed at creation
 	ed, err := st.Sessions().Update(ctx, &edited)
-	if err != nil || ed.Name != "renamed" || ed.ImageTag != "1.2.3" || ed.K8sAccess != K8sAccessReadOnly || len(ed.K8sNamespaces) != 0 || ed.K8sNamespaces == nil || ed.Autonomous || !ed.NoGitCredentials || !ed.ContextCompression || len(ed.Egress) != 1 || ed.Persona != "Be terse." || ed.AgentDefinition == "" || ed.Egress[0] != "192.168.1.10:8080" || len(ed.Repos) != 2 || ed.Env["A"] != "b" || ed.State != StateCreating || ed.Generation != 1 {
+	if err != nil || ed.Name != "renamed" || ed.ImageTag != "1.2.3" || ed.K8sAccess != K8sAccessReadOnly || len(ed.K8sNamespaces) != 0 || ed.K8sNamespaces == nil || ed.Autonomous || !ed.NoGitCredentials || !ed.ContextCompression || len(ed.Egress) != 1 || ed.Persona != "Be terse." || ed.AgentDefinition == "" || ed.Egress[0] != "192.168.1.10:8080" || len(ed.Repos) != 2 || ed.Env["A"] != "b" || ed.State != StateCreating || ed.Generation != 1 || ed.WorkDir != "r" {
 		t.Fatalf("Update = %+v, %v", ed, err)
 	}
 	if _, err := st.Sessions().Update(ctx, &Session{ID: NewID()}); err != ErrNotFound {

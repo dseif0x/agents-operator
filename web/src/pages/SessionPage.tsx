@@ -411,6 +411,7 @@ function Drawer(props: { session: Session; tab: "events" | "logs" | "info"; setT
               ...(s.repos?.length
                 ? s.repos.map((r, i) => `${i === 0 ? "repos:         " : "               "}/workspace/${r.path}  ←  ${r.url}${r.branch ? " @ " + r.branch : ""}`)
                 : ["repos:         (none)"]),
+              `starts in:     /workspace${s.work_dir ? "/" + s.work_dir : ""}`,
               ...(s.egress?.length ? [`local network: ${s.egress.join(", ")}`] : []),
               ...(s.agent_definition ? [`agent def:     ${(s.agent_definition.match(/^name:\s*(\S+)/m) || [])[1] || "(set)"}`] : []),
               `handle:        @${s.handle}`,

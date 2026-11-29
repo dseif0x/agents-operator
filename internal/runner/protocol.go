@@ -307,6 +307,9 @@ const (
 	EnvInterface = "AGENT_INTERFACE"
 	// EnvHandle is the session's chat handle ("eager_turing").
 	EnvHandle = "AGENT_HANDLE"
+	// EnvWorkDir is the directory under WORKSPACE the agent starts in (a
+	// repository's directory name); absent means the workspace itself.
+	EnvWorkDir = "AGENT_WORKDIR"
 	// EnvAgentDefinition is an OpenClaude session's agent definition and
 	// EnvAgentDefinitionName its name: the runner writes it to
 	// ~/.openclaude/agents/<name>.md and starts the CLI with --agent <name>.
