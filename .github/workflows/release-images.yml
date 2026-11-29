@@ -35,30 +35,95 @@ jobs:
             echo "codex=$(npm view @openai/codex version)"
           } | tee -a "$GITHUB_OUTPUT"
 
+  # Whether the runner image must be rebuilt. Most releases only change the
+  # hub (UI, API), and the runner build is the slowest job, so it is skipped
+  # when nothing it is built from changed since the previous tag (its Go
+  # packages, its Dockerfile, go.mod/go.sum) and no agent CLI has a newer
+  # version than the previous runner image carries (image labels). The merge
+  # job then puts the new tags on the previous runner image.
+  changes:
+    name: what to build
+    needs: versions
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.c.outputs.images }}
+      runner: ${{ steps.c.outputs.runner }}
+      prev: ${{ steps.c.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: c
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/agents-operator-runner
+          CLAUDE: ${{ needs.versions.outputs.claude-code }}
+          OPENCODE: ${{ needs.versions.outputs.opencode }}
+          CODEX: ${{ needs.versions.outputs.codex }}
+        run: |
+          rebuild() { echo "runner: rebuild ($1)"; echo 'images=["agents-operator","agents-operator-runner"]' >> "$GITHUB_OUTPUT"; echo "runner=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_SHA}^" 2>/dev/null) || rebuild "no previous tag"
+          echo "prev=${prev#v}" >> "$GITHUB_OUTPUT"
+          mod=$(go list -m)
+          paths=$(go list -deps -f '{{.ImportPath}}' ./cmd/agent-runner | grep "^$mod/" | sed "s|^$mod/||" | sort -u)
+          git diff --quiet "$prev" "$GITHUB_SHA" -- $paths docker/runner.Dockerfile go.mod go.sum || rebuild "runner sources changed since $prev"
+          labels=$(docker buildx imagetools inspect "$IMAGE:${prev#v}" --format '{{json .Image}}' 2>/dev/null | jq -c '[.[]][0].config.Labels // {}') || rebuild "no image for $prev"
+          for kv in "claude-code=$CLAUDE" "opencode=$OPENCODE" "codex=$CODEX"; do
+            k=${kv%%=*}; v=${kv#*=}
+            [ "$(jq -r --arg k "io.github.agents-operator.cli.$k" '.[$k] // ""' <<< "$labels")" = "$v" ] || rebuild "$k $v is newer than the image of $prev"
+          done
+          echo "runner: reuse the image of $prev"
+          echo 'images=["agents-operator"]' >> "$GITHUB_OUTPUT"
+          echo "runner=false" >> "$GITHUB_OUTPUT"
+
   # Each platform builds on a runner of its own architecture (no QEMU) and is
   # pushed by digest; the merge job below puts the tags on the multi-arch
   # index.
   build:
     name: build ${{ matrix.name }} (${{ matrix.arch }})
-    needs: versions
+    needs: [versions, changes]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        name: [agents-operator, agents-operator-runner]
+        name: ${{ fromJSON(needs.changes.outputs.images) }}
         arch: [amd64, arm64]
         include:
-          - name: agents-operator
-            file: docker/hub.Dockerfile
-          - name: agents-operator-runner
-            file: docker/runner.Dockerfile
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
+    env:
+      FILE: docker/${{ matrix.name == 'agents-operator' && 'hub' || 'runner' }}.Dockerfile
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      # The Dockerfiles' Go module and build caches (RUN --mount=type=cache)
+      # live in the builder only; carry them from run to run so go build is
+      # incremental instead of compiling everything every release.
+      - uses: actions/cache@v4
+        id: gocache
+        with:
+          path: |
+            go-build-cache
+            go-mod-cache
+          key: go-${{ matrix.name }}-${{ matrix.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ matrix.name }}-${{ matrix.arch }}-${{ hashFiles('go.sum') }}-
+            go-${{ matrix.name }}-${{ matrix.arch }}-
+      - uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          cache-map: |
+            {"go-build-cache": "/root/.cache/go-build", "go-mod-cache": "/go/pkg/mod"}
+          skip-extraction: ${{ steps.gocache.outputs.cache-hit }}
       - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
@@ -72,14 +137,23 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: ${{ matrix.file }}
+          file: ${{ env.FILE }}
           platforms: linux/${{ matrix.arch }}
-          labels: ${{ steps.meta.outputs.labels }}
+          # The CLI versions as labels: the changes job compares them to decide
+          # whether a release needs a new runner image.
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            io.github.agents-operator.cli.claude-code=${{ needs.versions.outputs.claude-code }}
+            io.github.agents-operator.cli.opencode=${{ needs.versions.outputs.opencode }}
+            io.github.agents-operator.cli.codex=${{ needs.versions.outputs.codex }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
           provenance: true
           sbom: true
           cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ matrix.arch }}
+          # mode=min: only the final image's layers. The Go stages are cheap
+          # now (cache dance above), and exporting every intermediate layer
+          # (golang/node bases) took about a minute per image.
+          cache-to: type=gha,mode=min,scope=${{ matrix.name }}-${{ matrix.arch }}
           build-args: |
             VERSION=${{ github.ref_name }}
             CLAUDE_CODE_VERSION=${{ needs.versions.outputs.claude-code }}
@@ -99,7 +173,7 @@ jobs:
 
   merge:
     name: publish ${{ matrix.name }}
-    needs: build
+    needs: [build, changes]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -111,7 +185,15 @@ jobs:
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
     steps:
+      - id: mode
+        run: |
+          if [ "${{ matrix.name }}" = agents-operator-runner ] && [ "${{ needs.changes.outputs.runner }}" = false ]; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v8
+        if: steps.mode.outputs.reuse == 'false'
         with:
           path: /tmp/digests
           pattern: digests-*-${{ matrix.name }}
@@ -131,7 +213,14 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
             type=sha
+      - name: reuse the previous runner image
+        if: steps.mode.outputs.reuse == 'true'
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            "$IMAGE:${{ needs.changes.outputs.prev }}"
       - name: create the multi-arch index
+        if: steps.mode.outputs.reuse == 'false'
         working-directory: /tmp/digests
         run: |
           docker buildx imagetools create \
@@ -145,8 +234,10 @@ jobs:
       # Signing never blocks a release: if cosign cannot even be installed
       # (GitHub release downloads down), the images ship unsigned.
       - uses: sigstore/cosign-installer@v3
+        if: steps.mode.outputs.reuse == 'false'
         continue-on-error: true
       - name: sign (keyless, non-blocking)
+        if: steps.mode.outputs.reuse == 'false'
         continue-on-error: true
         env:
           COSIGN_YES: "true"
