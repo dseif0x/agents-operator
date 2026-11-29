@@ -72,6 +72,20 @@ const SIGN_IN: { agent: string; label: string; kinds: string[] }[] = [
   { agent: "codex", label: "Codex", kinds: ["openai_api_key", "codex_login"] },
 ];
 
+/**
+ * On every field of an account form, so nothing takes the form for a login:
+ * with a text field followed by a password field it looks like one, and the
+ * browser put the hub's own saved username into "Base URL" and its password
+ * into "Key", which saving would have stored as the account. The secret says
+ * `autocomplete="new-password"`: browsers ignore "off" on a password field,
+ * but they do not fill a saved password into one that takes a new one, and
+ * without a field for the current password the form is no login form, so
+ * the field before it gets no username either. The data attributes tell the
+ * password manager extensions (1Password, LastPass, Bitwarden, Dashlane) to
+ * leave a field alone. The login page has neither, so it keeps working.
+ */
+const NOT_A_LOGIN = { "data-1p-ignore": true, "data-lpignore": "true", "data-bwignore": "true", "data-form-type": "other" };
+
 function hostLabel(host?: string) {
   return host === "*" ? "any other host" : host;
 }
@@ -314,12 +328,12 @@ function AccountForm(props: {
       {k.git ? (
         <label>
           Host
-          <input value={host} onInput={(e) => setHost((e.target as HTMLInputElement).value)} placeholder="github.com, *.example.com or *" autocomplete="off" />
+          <input value={host} onInput={(e) => setHost((e.target as HTMLInputElement).value)} placeholder="github.com, *.example.com or *" autocomplete="off" {...NOT_A_LOGIN} />
         </label>
       ) : (
         <label>
           Name
-          <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder={k.mcp ? "Home Assistant" : "Work, Personal, LiteLLM…"} autocomplete="off" />
+          <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder={k.mcp ? "Home Assistant" : "Work, Personal, LiteLLM…"} autocomplete="off" {...NOT_A_LOGIN} />
         </label>
       )}
       {k.baseURL && (
@@ -339,6 +353,7 @@ function AccountForm(props: {
                     : "http://litellm:4000/v1"
             }
             autocomplete="off"
+            {...NOT_A_LOGIN}
           />
         </label>
       )}
@@ -351,7 +366,7 @@ function AccountForm(props: {
       {k.username && (
         <label>
           Username (optional)
-          <input value={username} onInput={(e) => setUsername((e.target as HTMLInputElement).value)} placeholder="x-access-token" autocomplete="off" />
+          <input value={username} onInput={(e) => setUsername((e.target as HTMLInputElement).value)} placeholder="x-access-token" autocomplete="off" {...NOT_A_LOGIN} />
         </label>
       )}
       {!k.login && (
@@ -361,7 +376,14 @@ function AccountForm(props: {
           {k.multiline ? (
             <textarea value={value} onInput={(e) => setValue((e.target as HTMLTextAreaElement).value)} placeholder={k.placeholder} rows={4} />
           ) : (
-            <input type="password" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} placeholder={k.placeholder} autocomplete="off" />
+            <input
+              type="password"
+              value={value}
+              onInput={(e) => setValue((e.target as HTMLInputElement).value)}
+              placeholder={k.placeholder}
+              autocomplete="new-password"
+              {...NOT_A_LOGIN}
+            />
           )}
         </label>
       )}
