@@ -931,12 +931,31 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
           </button>
         </div>
       )}
+      <div class="checkbox">
+        <input
+          id="chat-notify"
+          type="checkbox"
+          checked={chat.notifications !== false}
+          onChange={(e) => {
+            const box = e.target as HTMLInputElement;
+            const on = box.checked;
+            run(async () => {
+              try {
+                return await api.updateChat(chat.id, { notifications: on });
+              } catch (err) {
+                box.checked = !on; // not saved: the box says what the chat still has
+                throw err;
+              }
+            });
+          }}
+        />
+        <label for="chat-notify" style="margin:0;color:inherit">
+          Push notifications on: your devices are told when an agent writes in this chat. Untick to stop them
+        </label>
+      </div>
       <div class="row" style="margin-top:16px;gap:6px;flex-wrap:wrap">
         <button class="btn small" onClick={() => run(() => api.updateChat(chat.id, { muted: !chat.muted }))}>
           {chat.muted ? "Unmute chat" : "Mute chat"}
-        </button>
-        <button class="btn small" onClick={() => run(() => api.updateChat(chat.id, { notifications: chat.notifications === false }))}>
-          {chat.notifications === false ? "Turn notifications on" : "Turn notifications off"}
         </button>
         <button
           class="btn small danger"
@@ -954,8 +973,9 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
         </button>
       </div>
       <p class="muted" style="font-size:12px">
-        Muting a chat stops deliveries to its agents; a muted agent gets nothing and its messages reach no other agent. Without
-        notifications the chat goes on as before, only nothing is pushed to your devices when an agent writes.
+        Muting a chat stops deliveries to its agents; a muted agent gets nothing and its messages reach no other agent. Push
+        notifications are something else: without them the chat goes on as before, only your devices are not told when an agent
+        writes.
       </p>
       {error && <div class="error">{error}</div>}
     </aside>

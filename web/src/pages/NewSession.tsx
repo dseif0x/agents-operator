@@ -570,8 +570,8 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
           <div class="checkbox">
             <input id="notify" type="checkbox" checked={notifications} onChange={(e) => setNotifications((e.target as HTMLInputElement).checked)} />
             <label for="notify" style="margin:0;color:inherit">
-              Push notifications from this agent (a finished turn, a question or permission request, an error). Off: nothing is sent to
-              your devices; the agent still shows under Needs you. Takes effect when saved, without a restart
+              Push notifications on: your devices are told when this agent finishes a turn, asks a question or for a permission, or
+              fails. Untick to stop them; the agent still shows under Needs you. Takes effect when saved, without a restart
             </label>
           </div>
         </details>
