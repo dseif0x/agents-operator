@@ -268,6 +268,23 @@ export interface SessionDefaults {
   sandbox_domain: string;
   /** Ranges a session may open on the local network; empty when the hub allows none. */
   egress_allowed: string[];
+  /** Whether the hub transcribes recordings: the message fields then have a microphone button (speech.tsx). */
+  speech: boolean;
+}
+
+// What the hub last said about itself. It comes with the session list, which
+// every page of the app loads; parts of the UI that depend on what the hub
+// offers (speech input) follow it from here.
+let hubDefaults: SessionDefaults | undefined;
+const defaultsListeners = new Set<(d: SessionDefaults) => void>();
+
+/** onDefaults calls fn with the hub's defaults: now if they are known, and whenever the session list is loaded again. Returns a stop function. */
+export function onDefaults(fn: (d: SessionDefaults) => void): () => void {
+  if (hubDefaults) fn(hubDefaults);
+  defaultsListeners.add(fn);
+  return () => {
+    defaultsListeners.delete(fn);
+  };
 }
 
 /** An AI or git account. Its value (key, token, SSH key, saved login) is never sent back. */
@@ -402,7 +419,14 @@ export const api = {
   logout: () => request<{ ok: boolean }>("POST", "/auth/logout"),
   me: () => request<{ user: User; csrf: string }>("GET", "/auth/me"),
 
-  sessions: () => request<{ sessions: Session[]; agents: string[]; defaults?: SessionDefaults }>("GET", "/sessions"),
+  sessions: async () => {
+    const r = await request<{ sessions: Session[]; agents: string[]; defaults?: SessionDefaults }>("GET", "/sessions");
+    if (r.defaults) {
+      hubDefaults = r.defaults;
+      defaultsListeners.forEach((fn) => fn(r.defaults!));
+    }
+    return r;
+  },
   session: (id: string) => request<Session>("GET", `/sessions/${id}`),
   createSession: (req: CreateSessionRequest) => request<Session>("POST", "/sessions", req),
   /** Replace a stopped session's settings; same body as create. */
@@ -438,6 +462,16 @@ export const api = {
   putProfile: (p: Profile) => request<Profile>("PUT", "/me/profile", p),
   githubRepos: (refresh = false) =>
     request<{ configured: boolean; repos: GitHubRepo[]; error?: string }>("GET", `/me/github/repos${refresh ? "?refresh=1" : ""}`),
+
+  /** Have the hub transcribe a recording; the body is the audio as the browser recorded it, its type the Content-Type. */
+  transcribe: async (audio: Blob, signal?: AbortSignal): Promise<string> => {
+    const headers: Record<string, string> = { Accept: "application/json", "Content-Type": audio.type || "application/octet-stream" };
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    const res = await fetch("/api/v1/speech/transcriptions", { method: "POST", headers, credentials: "same-origin", body: audio, signal });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, data.error || res.statusText);
+    return typeof data.text === "string" ? data.text : "";
+  },
 
   pushKey: () => request<{ public_key: string }>("GET", "/push/key"),
   pushSubscribe: (sub: PushSubscriptionJSON) => request<{ ok: boolean }>("POST", "/push/subscriptions", sub),

@@ -1279,6 +1279,48 @@ kbd {
   margin-top: 4px;
 }
 
+/* Speech input (speech.tsx): the microphone button of a message field while
+   it records, and the line above the field that says so. */
+.speech-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+.speech-btn.speech-rec,
+.speech-btn.speech-rec:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.speech-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.speech-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.speech-time {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speech-dot {
+    animation: none;
+  }
+}
+
 .composer-reply {
   display: flex;
   align-items: center;
