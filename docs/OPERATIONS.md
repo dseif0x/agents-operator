@@ -190,6 +190,42 @@ Ingress: an agent publishes a service with an Ingress whose host lies below its 
 
 Turning the mode on grants the hub a ClusterRole with `namespaces` (get, list, create, update, delete; narrowed by the admission policy), `rolebindings` (get, list, create, delete) and `bind` on the two sandbox roles. `sandbox-hub` holds the installer's ServiceAccount, values ConfigMap and Job, the ingress NetworkPolicy and `get` on the `vc-vcluster` Secret; `sandbox-installer` is `*` on `*`, but only ever bound inside one sandbox namespace for the install.
 
+## Speech input
+
+The message fields of the UI can take dictation: a microphone button records, the hub has the recording transcribed, and the text is put into the field for you to check and send. It needs a speech-to-text service with the OpenAI transcription API (`POST <url>/audio/transcriptions`), which is what the hosted services and the usual local Whisper servers offer. It is off until `speech.url` is set.
+
+A Whisper server in the cluster, without a key (speaches and LocalAI are two that have this route; any server with it does):
+
+```yaml
+speech:
+  url: http://speaches.ai.svc.cluster.local:8000/v1   # the hub adds /audio/transcriptions
+  model: Systran/faster-whisper-small                 # the server's name for the model
+  language: de                                        # optional; empty lets the service detect it
+  timeout: 60s                                        # a CPU-only server may need more
+```
+
+A hosted service, with its key from a Secret (the chart has no value for the key itself, so it never appears in the pod spec or in your values):
+
+```sh
+kubectl -n agents-operator create secret generic agents-operator-speech --from-literal=apiKey='sk-...'
+```
+
+```yaml
+speech:
+  url: https://api.openai.com/v1
+  model: whisper-1
+  existingSecret: agents-operator-speech   # existingSecretKey: apiKey
+```
+
+What to know:
+
+- **Where a recording goes.** From the browser to the hub (over the same HTTPS as everything else), from the hub to the service at `speech.url`, and nowhere else. The hub holds it in memory for that one request; it writes nothing to disk and logs neither the recording nor the text, only the request line and, when the service fails, its status code. The text comes back into the message field and reaches an agent only when you send it. With a hosted service the audio leaves your network for that provider; with a server of your own it does not.
+- **When the microphone is on.** Only between the click that starts a recording and the one that stops it (or Cancel, Escape, or leaving the page); the browser shows its recording indicator for exactly that time and asks for permission the first time.
+- **HTTPS is required.** Browsers offer the microphone only in a secure context: `https://`, or `http://localhost` for development. On plain `http://` the button is not shown. It is also not shown in a browser without `MediaRecorder`.
+- **Limits.** A recording stops by itself after 5 minutes; the hub takes at most 10 MiB per recording, sent within 30 seconds, and waits `speech.timeout` (60 s by default) for the service. An ingress that limits request bodies has to let 10 MiB through, as it already has to for files attached to messages (ingress-nginx allows 1 MiB unless `nginx.ingress.kubernetes.io/proxy-body-size` says otherwise; Traefik has no limit by default).
+- **Network.** The chart does not restrict the hub's own egress, so nothing has to be opened there. If your cluster does (a default-deny policy in the hub's namespace), allow the hub pod to reach the service's address and port. Session pods need no access to it, and the chart's session NetworkPolicy is unchanged. The browser never talks to the service.
+- **Failures** show under the message field: the microphone is blocked or missing, the service cannot be reached, did not answer in time, or answered with an error status (the hub passes on the status, not the service's message).
+
 ## Security checklist
 
 - Session pods: non-root 1000, read-only root, no capabilities, seccomp RuntimeDefault, no SA token unless the session opted into Kubernetes access (above), no host namespaces or paths. Not configurable, with one exception: a `tmp-sticky` init container runs `chmod 1777 /tmp` as root (read-only root, every capability dropped, no privilege escalation) so the `/tmp` emptyDir gets the sticky bit Claude Code demands for its socket directory; without it the CLI warns on every start that cross-session messaging is off. Namespaces enforcing the "restricted" Pod Security Standard reject a root init container; set `runner.tmpInit=false` there and live with the warning.
@@ -199,6 +235,7 @@ Turning the mode on grants the hub a ClusterRole with `namespaces` (get, list, c
 - Credentials in a session: only the AI accounts its agent uses (one for Claude Code and Codex), plus the git accounts. The runner token, SSH keys and login seeds are runner-only: `agent-runner init` keeps them out of PID 1's environment and the runner is non-dumpable. Check from a session: `tr '\0' '\n' < /proc/1/environ | grep RUNNER_TOKEN` finds nothing, `cat /proc/$PPID/environ` (the runner) is denied.
 - Hub: distroless, non-root, read-only root. Cookies `HttpOnly; Secure; SameSite=Lax`, rotated on login. CSRF header on every non-GET API call. WebSocket `Origin` checked against the public host. Host header allowlist (`allowedHosts` + the public host). Login lockout after 10 failures per IP for 15 minutes. argon2id passwords.
 - Runner tokens: 32 random bytes per session, rotated on every start, never logged.
+- Speech input (off by default): recordings pass through the hub's memory to the service at `speech.url` and are neither stored nor logged; the service's key comes from a Secret and stays in the hub. With a hosted service, what you dictate leaves your network.
 - The Role is namespace-scoped with exactly: pods (get, list, watch, create, delete), pods/log (get), persistentvolumeclaims (get, list, watch, create, delete), secrets (get, list, watch, create, update, delete), events (create), and with the session NetworkPolicy (the default) networkpolicies (get, list, create, update, delete) for sessions' local network access. Only `runner.serviceAccount.namespaceWrite` (serviceaccounts here, rolebindings anywhere, `bind` on the two ClusterRoles) and `runner.sandbox.enabled` (sandbox namespaces, rolebindings, `bind` on the two sandbox roles; see [Sandbox clusters](#sandbox-clusters)) add anything beyond that. Check with `kubectl auth can-i --list --as=system:serviceaccount:<ns>:<release>-agents-operator`.
 
 ## Metrics
@@ -218,6 +255,8 @@ Turning the mode on grants the hub a ClusterRole with `namespaces` (get, list, c
 | terminal shows "runner unreachable" | the pod IP changed or the NetworkPolicy blocks the hub; check `kubectl -n agents-operator get pod -o wide` and the hub logs |
 | login says too many failed logins | 15 minute lockout per source IP; the ingress must forward `X-Forwarded-For` |
 | `421 host not allowed` | add the host to `allowedHosts` or fix `publicUrl` |
+| no microphone button in the message field | `speech.url` is not set, the page is not served over https, or the browser has no `MediaRecorder` |
+| "the speech service cannot be reached" or "answered 4xx/5xx" | from the hub pod: the address in `speech.url`, a NetworkPolicy in the hub's namespace, the key in `speech.existingSecret`, the model name; the hub log has the status |
 | orphaned pods/PVCs | the reconciler deletes labelled objects without a row after 2 minutes and logs it |
 
 ## Local development

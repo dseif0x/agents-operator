@@ -72,6 +72,9 @@ type Defaults struct {
 	// shows its ranges on the form (empty: the field is hidden).
 	Egress        egress.Policy `json:"-"`
 	EgressAllowed []string      `json:"egress_allowed"`
+	// Speech is whether the hub transcribes recordings (config.Speech): the
+	// UI then shows a microphone button next to its message fields.
+	Speech bool `json:"speech"`
 }
 
 // Service is the session business logic.

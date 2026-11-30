@@ -186,6 +186,20 @@ database:
   # -- Key in database.existingSecret
   existingSecretKey: url
 
+speech:
+  # -- Base URL of a speech-to-text service with the OpenAI transcription API (the hub posts recordings to `<url>/audio/transcriptions`), e.g. `http://whisper.ai.svc:8000/v1` or `https://api.openai.com/v1`. Set, the UI's message fields get a microphone button; empty = speech input off
+  url: ""
+  # -- Model the service is asked for (a local server's own name for it, e.g. `Systran/faster-whisper-small`)
+  model: whisper-1
+  # -- Language of the recordings as an ISO 639-1 code (e.g. `de`); empty = the service detects it
+  language: ""
+  # -- How long the hub waits for the service to transcribe one recording
+  timeout: 60s
+  # -- Existing Secret holding the service's API key, sent as a bearer token; empty = no key is sent
+  existingSecret: ""
+  # -- Key in speech.existingSecret
+  existingSecretKey: apiKey
+
 metrics:
   serviceMonitor:
     # -- Create a ServiceMonitor for kube-prometheus-stack

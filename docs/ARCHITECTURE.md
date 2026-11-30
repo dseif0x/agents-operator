@@ -125,6 +125,15 @@ Agents and chats run routines (`docs/design/routines.md`): an instruction on a s
 - **Presence**: the UI reports the page on screen (`POST /api/v1/presence`, every 30 s while visible, `""` when hidden). Notifications about that page are held back, so an open chat does not buzz the phone. On iPhone, push works only for the app added to the home screen (iOS 16.4+).
 - **Live chat updates**: the chat page applies every chat event (several arriving together are all kept), follows its members' activity from the session events, and catches up on missed messages after the event stream reconnects, when the tab comes back, and every 20 s while open.
 
+## Speech input
+
+Optional, off unless `speech.url` is set (`config.Speech`, `internal/api/speech.go`, `web/src/speech.tsx`; how to set it up: [OPERATIONS.md](OPERATIONS.md#speech-input)).
+
+- **Browser**: the message fields of conversations and chats get a microphone button. A click records with `MediaRecorder` in whatever the browser offers (WebM or Ogg with Opus, MP4 with AAC in Safari), a second click stops; Cancel or Escape throws the recording away. A recording ends by itself after five minutes. The text that comes back is put into the field at the cursor and nothing is sent: the owner reads it and sends it, or not. The button is only there when the hub says it transcribes (`defaults.speech` in `GET /api/v1/sessions`, where the UI learns the hub's other options too) and the browser can record, which needs a secure context (https or localhost).
+- **Hub**: `POST /api/v1/speech/transcriptions` behind the login and the CSRF check like every other write. The body is the audio, the `Content-Type` its type (only audio types a browser records are taken, at most 10 MiB, sent within 30 s). The hub posts it to `<speech.url>/audio/transcriptions` as the OpenAI transcription API expects (multipart: `file` with a name that fits the type, `model`, `language` if one is fixed, `response_format=json`; the key as a bearer token), waits at most `speech.timeout`, and answers `{"text": …}`. It follows no redirect.
+- **Why through the hub**: the UI's Content-Security-Policy allows connections to its own origin only, the service usually sits in a private network next to the hub, and its key must not reach the browser.
+- **What is kept**: nothing. The recording is in the hub's memory for the length of the request, never on disk, and neither it nor the text is logged or stored. When the service fails, the owner is told its status code and the log the same; the service's own words are passed on to neither, since an error body may quote the request.
+
 ## Frontend
 
 The workspace (`web/src/shell`) is laid out like OpenBot: an icon rail, a sidebar with Needs you / Agents / Chats and search, tabs of open conversations, the agent's conversation (messages, steps folded per turn, streaming text, queue, Stop, context ring, details panel) and a phone layout that shows the list or the conversation. The terminal page (`/sessions/{id}/terminal`) and the forms stay full screen.

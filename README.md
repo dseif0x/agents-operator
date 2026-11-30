@@ -35,6 +35,8 @@ Give each session a persona (its personality and role, added to the agent's syst
 
 Add the UI to your phone's home screen (it is a PWA) and turn on notifications on the account page: you get a push when an agent writes to you or waits for your permission.
 
+You can also speak to your agents. Point the hub at a speech-to-text service (`speech.url`: anything with the OpenAI transcription API, such as a Whisper server in your own network) and the message fields get a microphone button: you dictate, the hub has the recording transcribed, and the text lands in the field for you to check and send. It is off by default; see [Speech input](docs/OPERATIONS.md#speech-input) for how to turn it on and where a recording goes.
+
 ## Security model
 
 Agents run with permission checks skipped, on real repos, with real credentials, so the pod boundary is the only boundary:

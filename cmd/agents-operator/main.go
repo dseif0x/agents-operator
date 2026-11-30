@@ -150,6 +150,7 @@ func run() error {
 			K8sNamespaceWrite: cfg.RunnerNamespaceWrite, Namespace: cfg.Namespace,
 			K8sSandbox: cfg.Sandbox.Enabled, SandboxDomain: sandboxDomain(cfg.Sandbox), Sandbox: rcfg,
 			Egress: egressPolicy, EgressAllowed: egressAllowed(egressPolicy),
+			Speech: cfg.Speech.Enabled(),
 		},
 	}
 	// Sessions created before handles existed get one.
