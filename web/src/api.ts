@@ -44,6 +44,8 @@ export interface Session {
   autonomous: boolean;
   /** Whether the agent gets the owner's SSH key and HTTPS/GitHub tokens; without them the runner only clones with them. */
   git_credentials: boolean;
+  /** Whether the hub sends push notifications about the session (a finished turn, a question, an error). */
+  notifications: boolean;
   /** OpenCode only: billion-context compresses the context instead of OpenCode's compaction. */
   context_compression: boolean;
   /** Local network destinations the agent may reach: `192.168.1.10`, `192.168.1.0/24`, `192.168.1.10:8080`. */
@@ -348,6 +350,7 @@ export interface CreateSessionRequest {
   env?: Record<string, string>;
   autonomous?: boolean;
   git_credentials?: boolean;
+  notifications?: boolean;
   context_compression?: boolean;
   interface?: "conversation" | "terminal";
   egress?: string[];
@@ -448,7 +451,8 @@ export const api = {
   chats: () => request<{ chats: Chat[] }>("GET", "/chats"),
   chat: (id: string) => request<Chat>("GET", `/chats/${id}`),
   createChat: (name: string, members: string[], description = "") => request<Chat>("POST", "/chats", { name, members, description }),
-  updateChat: (id: string, patch: { name?: string; description?: string; muted?: boolean }) => request<Chat>("PATCH", `/chats/${id}`, patch),
+  updateChat: (id: string, patch: { name?: string; description?: string; muted?: boolean; notifications?: boolean }) =>
+    request<Chat>("PATCH", `/chats/${id}`, patch),
   deleteChat: (id: string) => request<{ ok: boolean }>("DELETE", `/chats/${id}`),
   addChatMember: (id: string, sessionId: string) => request<Chat>("POST", `/chats/${id}/members`, { session_id: sessionId }),
   removeChatMember: (id: string, sessionId: string) => request<Chat>("DELETE", `/chats/${id}/members/${sessionId}`),
@@ -563,6 +567,8 @@ export interface Chat {
   name: string;
   description: string;
   muted: boolean;
+  /** Whether the hub sends push notifications about what agents write in the chat. */
+  notifications: boolean;
   members: ChatMember[];
   last_message?: ChatMessage;
   unread: number;

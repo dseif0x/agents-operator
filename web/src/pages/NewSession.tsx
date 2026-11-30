@@ -108,6 +108,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
   const [k8sNamespaces, setK8sNamespaces] = useState("");
   const [autonomous, setAutonomous] = useState(true);
   const [gitCredentials, setGitCredentials] = useState(true);
+  const [notifications, setNotifications] = useState(true);
   const [contextCompression, setContextCompression] = useState(false);
   const [egress, setEgress] = useState("");
   // Persona and agent definition are no longer in the form; an edit sends
@@ -184,6 +185,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
         setK8sNamespaces((s.k8s_namespaces || []).join(", "));
         setAutonomous(s.autonomous);
         setGitCredentials(s.git_credentials ?? true);
+        setNotifications(s.notifications ?? true);
         setContextCompression(s.context_compression ?? false);
         setEgress((s.egress || []).join("\n"));
         setPersona(s.persona || "");
@@ -233,7 +235,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
       return;
     }
     setBusy(true);
-    const req: CreateSessionRequest = { name, agent, repos: parsed.repos, autonomous, git_credentials: gitCredentials, k8s_access: k8sAccess };
+    const req: CreateSessionRequest = { name, agent, repos: parsed.repos, autonomous, git_credentials: gitCredentials, notifications, k8s_access: k8sAccess };
     if (SIGN_IN_KINDS[agent]) req.ai_account = aiAccount;
     if (agent !== "shell") {
       req.mcp_servers = mcpServers;
@@ -320,7 +322,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
         {restartPrompt && (
           <div class="restart-prompt" role="dialog">
             <div>
-              <strong>Settings saved.</strong> They apply when the agent restarts. Its workspace and conversation stay.
+              <strong>Settings saved.</strong> They apply when the agent restarts, notifications right away. Its workspace and conversation stay.
             </div>
             <div class="restart-actions">
               <button
@@ -535,7 +537,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
           </div>
         )}
         <details>
-          <summary>Advanced: storage, resources, image, environment</summary>
+          <summary>Advanced: storage, resources, image, environment, notifications</summary>
           <div class="form-grid">
             <div>
               <label>PVC size</label>
@@ -565,6 +567,13 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
           </div>
           <label>Extra environment (KEY=value per line, not secret)</label>
           <textarea value={env} onInput={(e) => setEnv((e.target as HTMLTextAreaElement).value)} placeholder="NODE_OPTIONS=--max-old-space-size=2048" />
+          <div class="checkbox">
+            <input id="notify" type="checkbox" checked={notifications} onChange={(e) => setNotifications((e.target as HTMLInputElement).checked)} />
+            <label for="notify" style="margin:0;color:inherit">
+              Push notifications from this agent (a finished turn, a question or permission request, an error). Off: nothing is sent to
+              your devices; the agent still shows under Needs you. Takes effect when saved, without a restart
+            </label>
+          </div>
         </details>
         <details>
           <summary>Advanced: scheduling (runtime class, node selector, tolerations)</summary>

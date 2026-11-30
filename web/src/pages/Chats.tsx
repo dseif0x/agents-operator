@@ -412,6 +412,7 @@ function ChatView(props: {
           <span class="muted chat-head-members">
             {members.length ? members.map((m) => m.name).join(", ") : "no agents yet"}
             {chat.muted ? " · muted" : ""}
+            {chat.notifications === false ? " · no notifications" : ""}
           </span>
         </div>
         <button class="btn small" onClick={() => setInfo(!info)} title="Chat info">
@@ -934,6 +935,9 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
         <button class="btn small" onClick={() => run(() => api.updateChat(chat.id, { muted: !chat.muted }))}>
           {chat.muted ? "Unmute chat" : "Mute chat"}
         </button>
+        <button class="btn small" onClick={() => run(() => api.updateChat(chat.id, { notifications: chat.notifications === false }))}>
+          {chat.notifications === false ? "Turn notifications on" : "Turn notifications off"}
+        </button>
         <button
           class="btn small danger"
           onClick={async () => {
@@ -950,7 +954,8 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
         </button>
       </div>
       <p class="muted" style="font-size:12px">
-        Muting a chat stops deliveries to its agents; a muted agent gets nothing and its messages reach no other agent.
+        Muting a chat stops deliveries to its agents; a muted agent gets nothing and its messages reach no other agent. Without
+        notifications the chat goes on as before, only nothing is pushed to your devices when an agent writes.
       </p>
       {error && <div class="error">{error}</div>}
     </aside>
