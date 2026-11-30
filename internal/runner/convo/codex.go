@@ -19,7 +19,7 @@ type Codex struct {
 	Cmd Command // codex with the session's -c overrides; "app-server" is added
 	Dir string  // the thread's working directory
 	// Autonomous runs with full access and no approvals; otherwise the
-	// sandbox is the workspace and approvals go to the owner.
+	// sandbox is the working directory and approvals go to the owner.
 	Autonomous bool
 	// Model is the model to use ("" = the configured one).
 	Model string

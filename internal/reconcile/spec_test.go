@@ -511,6 +511,27 @@ func TestPersonaAndAgentEnv(t *testing.T) {
 	}
 }
 
+// A session created with one repository starts its agent there; every
+// other pod carries no AGENT_WORKDIR, as before the setting existed.
+func TestWorkDirEnv(t *testing.T) {
+	s := testSession()
+	has := func() (string, bool) {
+		for _, e := range BuildPod(s, testCfg()).Spec.Containers[0].Env {
+			if e.Name == runner.EnvWorkDir {
+				return e.Value, true
+			}
+		}
+		return "", false
+	}
+	if v, ok := has(); ok {
+		t.Fatalf("%s=%q on a session without a start directory", runner.EnvWorkDir, v)
+	}
+	s.WorkDir = "app"
+	if v, _ := has(); v != "app" {
+		t.Fatalf("%s = %q, want app", runner.EnvWorkDir, v)
+	}
+}
+
 func TestBuildPodGPUPriority(t *testing.T) {
 	cfg := testCfg()
 	cfg.GPUPriorityClass = "gpu-session"

@@ -17,11 +17,25 @@ import (
 // MaxImported bounds how many items an import sends.
 const MaxImported = 3000
 
+// claudeProjectDir is where Claude Code keeps the transcripts of the
+// conversations it had in dir: ~/.claude/projects/<dir>, with every
+// character of dir that is not a letter or a digit as "-"
+// (/workspace/my.app is -workspace-my-app).
+func claudeProjectDir(home, dir string) string {
+	name := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, dir)
+	return filepath.Join(home, ".claude", "projects", name)
+}
+
 // AdoptClaude finds Claude Code's newest transcript for dir under home
-// (~/.claude/projects/<dir with / as ->/<session id>.jsonl) and returns its
-// session id and its history as items. ref is "" when there is none.
+// (claudeProjectDir/<session id>.jsonl) and returns its session id and its
+// history as items. ref is "" when there is none.
 func AdoptClaude(home, dir string) (ref string, items []Event) {
-	project := filepath.Join(home, ".claude", "projects", strings.ReplaceAll(dir, "/", "-"))
+	project := claudeProjectDir(home, dir)
 	entries, err := os.ReadDir(project)
 	if err != nil {
 		return "", nil

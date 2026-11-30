@@ -116,7 +116,9 @@ type Live struct {
 type CreateRequest struct {
 	Name  string `json:"name"`
 	Agent string `json:"agent"`
-	// Repos are cloned side by side under /workspace, where the agent starts.
+	// Repos are cloned side by side under /workspace. A session created
+	// with exactly one starts its agent in that repository, any other in
+	// /workspace; an edit never moves it (store.Session.WorkDir).
 	Repos []store.Repo `json:"repos"`
 	// RepoURL and Branch are a shorthand for a single first repo.
 	RepoURL      string              `json:"repo_url"`
@@ -323,6 +325,7 @@ var reservedEnv = map[string]bool{
 	runner.EnvK8sAccess: true, runner.EnvK8sNamespaces: true, runner.EnvEgress: true,
 	runner.EnvSandboxNamespace: true, runner.EnvSandboxHost: true, runner.EnvSandboxSecurity: true,
 	runner.EnvPersona: true, runner.EnvHandle: true, runner.EnvAgentDefinition: true, runner.EnvAgentDefinitionName: true,
+	runner.EnvWorkDir: true,
 }
 
 // reservedEnvPrefixes start variables the hub sets that cannot be
@@ -605,6 +608,12 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 		AIAccount: aiAccount, ContextCompression: compression, Interface: iface, State: store.StateCreating,
 		MCPServers: mcpServers, Skills: skills,
 	}
+	// One repository: the agent starts in it, so its CLI loads the
+	// repository's own settings, instructions and skills right away. Decided
+	// here once; later edits to the repository list do not move the agent.
+	if len(repos) == 1 {
+		sess.WorkDir = repos[0].Path
+	}
 	// A handle another request took in the meantime is a conflict: pick again.
 	for attempt := 0; ; attempt++ {
 		h, err := s.newHandle(ctx, owner.ID)
@@ -634,7 +643,8 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 // CLI state on it. Everything else only matters when the next pod is
 // built, which is exactly what a stopped session is waiting for; repos
 // added here are cloned on that start (existing directories are left
-// alone), and the AGENTS.md is regenerated.
+// alone), and the AGENTS.md is regenerated. The directory the agent starts
+// in stays as well, whatever happens to the repository list.
 func (s *Service) Update(ctx context.Context, owner *store.User, id string, req CreateRequest) (*store.Session, error) {
 	sess, err := s.Get(ctx, owner.ID, id)
 	if err != nil {
@@ -1292,6 +1302,9 @@ type View struct {
 	AIAccount       string   `json:"ai_account"`
 	MCPServers      []string `json:"mcp_servers"`
 	Skills          []string `json:"skills"`
+	// WorkDir is the directory under /workspace the agent starts in; empty
+	// is /workspace itself. Fixed at creation.
+	WorkDir string `json:"work_dir"`
 	// SandboxNamespace and SandboxHost describe the session's sandbox
 	// cluster (sandbox mode only): its host namespace and the DNS name its
 	// Ingress hosts go under.
@@ -1322,7 +1335,7 @@ func (s *Service) View(sess *store.Session) View {
 		ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Repos: sess.Repos,
 		ImageTag: sess.ImageTag, PVCSize: sess.PVCSize, StorageClass: sess.StorageClass, RuntimeClass: sess.RuntimeClass, Resources: sess.Resources,
 		NodeSelector: sess.NodeSelector, Tolerations: sess.Tolerations, Env: sess.Env, Autonomous: sess.Autonomous,
-		GitCredentials: !sess.NoGitCredentials, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Persona: sess.Persona, Handle: sess.Handle, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
+		GitCredentials: !sess.NoGitCredentials, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
 		AIAccount: sess.AIAccount, MCPServers: nonNil(sess.MCPServers), Skills: nonNil(sess.Skills), Interface: cmp.Or(sess.Interface, store.InterfaceTerminal), Conversation: sess.Conversation, State: sess.State, StateReason: sess.StateReason, CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
 		LastAttachedAt: sess.LastAttachedAt, LastOutputAt: sess.LastOutputAt, PodName: reconcile.ObjectName(sess.ID),
 	}

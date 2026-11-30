@@ -34,6 +34,9 @@ type Chat struct {
 	Agent string
 	// Home is where received images are written (~/chats/<chat>/...).
 	Home string
+	// Dir is the agent's working directory, which its relative paths are
+	// from; empty means the first of Roots.
+	Dir string
 	// Roots are the directories the agent may send images from.
 	Roots []string
 	// QuietIdle is how long an agent without hooks must print nothing to
@@ -758,9 +761,13 @@ func (c *Chat) readFile(path string) (runner.UplinkFile, error) {
 // from the name where it is known, else from the content.
 func (c *Chat) readFileMax(path string, max int64) (runner.UplinkFile, error) {
 	var f runner.UplinkFile
-	// A relative path is the agent's: from the workspace, where it runs.
-	if !filepath.IsAbs(path) && len(c.Roots) > 0 {
-		path = filepath.Join(c.Roots[0], path)
+	// A relative path is the agent's: from the directory it runs in.
+	if !filepath.IsAbs(path) {
+		if c.Dir != "" {
+			path = filepath.Join(c.Dir, path)
+		} else if len(c.Roots) > 0 {
+			path = filepath.Join(c.Roots[0], path)
+		}
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {

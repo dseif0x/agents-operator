@@ -26,8 +26,9 @@ func TestReposAndWorkDir(t *testing.T) {
 	if err != nil || len(repos) != 2 || repos[0].Path != "app" || repos[1].Path != "lib" {
 		t.Fatalf("repos = %+v, %v", repos, err)
 	}
-	// The agent always starts in the workspace root, next to AGENTS.md,
-	// never inside a repository.
+	// Unless the hub names a directory (TestWorkDirInRepository) the agent
+	// starts in the workspace root, next to AGENTS.md, not in a repository.
+	t.Setenv(runner.EnvWorkDir, "")
 	if err := os.MkdirAll(filepath.Join(root, "app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func TestAgentsFile(t *testing.T) {
 	// Hermetic even inside a pod that has a token and access env of its own.
 	saTokenPath = filepath.Join(t.TempDir(), "absent")
 	t.Cleanup(func() { saTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token" })
-	for _, k := range []string{runner.EnvK8sAccess, runner.EnvK8sNamespaces, runner.EnvSandboxNamespace, runner.EnvSandboxHost, runner.EnvSandboxSecurity} {
+	for _, k := range []string{runner.EnvK8sAccess, runner.EnvK8sNamespaces, runner.EnvSandboxNamespace, runner.EnvSandboxHost, runner.EnvSandboxSecurity, runner.EnvWorkDir} {
 		t.Setenv(k, "")
 	}
 	root := t.TempDir()
@@ -512,5 +513,115 @@ func TestAgentsFileEgress(t *testing.T) {
 	t.Setenv(runner.EnvEgress, "192.168.1.10:8080, 192.168.2.0/24")
 	if s := read(); !strings.Contains(s, "may also reach `192.168.1.10:8080`, `192.168.2.0/24`") {
 		t.Fatalf("destinations missing:\n%s", s)
+	}
+}
+
+// A session created with one repository starts its agent there
+// (AGENT_WORKDIR): every command, the generated guide and Claude Code's
+// trusted directories follow, and the directory outlives its repository.
+func TestWorkDirInRepository(t *testing.T) {
+	root := t.TempDir()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ws := &Workspace{Root: root, Agent: runner.AgentClaude, Log: log}
+	app := filepath.Join(root, "app")
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(runner.EnvWorkDir, "app")
+	if got := ws.WorkDir(); got != app {
+		t.Fatalf("WorkDir = %q, want %q", got, app)
+	}
+	for _, agent := range runner.Agents {
+		if c := AgentCommand(agent, false, ws.WorkDir(), ws.Env()); c.Dir != app {
+			t.Errorf("%s starts in %q, want %q", agent, c.Dir, app)
+		}
+	}
+
+	// A directory that is gone is made again rather than left for the
+	// root: Claude Code could not resume its conversation from there.
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	if got := ws.WorkDir(); got != app {
+		t.Fatalf("WorkDir without the directory = %q, want %q", got, app)
+	}
+	if st, err := os.Stat(app); err != nil || !st.IsDir() {
+		t.Fatalf("the start directory was not made again: %v", err)
+	}
+	// Only when it cannot be a directory does the agent start in the root.
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(app, []byte("a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ws.WorkDir(); got != root {
+		t.Fatalf("WorkDir with a file in the way = %q, want %q", got, root)
+	}
+	if err := os.Remove(app); err != nil {
+		t.Fatal(err)
+	}
+	// And never outside the workspace or in HOME, whatever the hub sent.
+	for _, bad := range []string{"../etc", "a/b", "/etc", "home", ".", "..", ".git"} {
+		t.Setenv(runner.EnvWorkDir, bad)
+		if got := ws.WorkDir(); got != root {
+			t.Errorf("WorkDir for %q = %q, want %q", bad, got, root)
+		}
+	}
+	if got := (&Workspace{Root: filepath.Join(root, "missing"), Log: log}).WorkDir(); got != "" {
+		t.Fatalf("WorkDir for a missing root = %q", got)
+	}
+	t.Setenv(runner.EnvWorkDir, "app")
+
+	// The guide says where the agent is; the workspace copy stays where
+	// Claude Code finds it from the repository, one directory up.
+	saTokenPath = filepath.Join(t.TempDir(), "absent")
+	t.Cleanup(func() { saTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token" })
+	for _, k := range []string{runner.EnvK8sAccess, runner.EnvK8sNamespaces, runner.EnvSandboxNamespace, runner.EnvSandboxHost, runner.EnvSandboxSecurity} {
+		t.Setenv(k, "")
+	}
+	repos := []store.Repo{{URL: "https://x/app.git", Path: "app"}}
+	if err := ws.writeAgentsFile(repos); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+		b, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(b); !strings.Contains(s, "You start in `"+app+"`") || strings.Contains(s, "You start in `"+root+"`") {
+			t.Errorf("%s does not say the agent starts in the repository:\n%s", name, s)
+		}
+		if _, err := os.Stat(filepath.Join(app, name)); err == nil {
+			t.Errorf("%s was written into the repository", name)
+		}
+	}
+
+	// Trusted: the start directory, also once its repository left the list.
+	t.Setenv(runner.EnvClaudeOAuthToken, "")
+	t.Setenv(runner.EnvAnthropicAPIKey, "")
+	if err := os.MkdirAll(ws.HomeDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ws.prepareClaudeConfig([]store.Repo{{URL: "https://x/lib.git", Path: "lib"}})
+	raw, err := os.ReadFile(filepath.Join(ws.HomeDir(), ".claude.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Projects map[string]struct {
+			Trusted bool `json:"hasTrustDialogAccepted"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{root, filepath.Join(root, "lib"), app} {
+		if !cfg.Projects[dir].Trusted {
+			t.Errorf("%s is not trusted: %s", dir, raw)
+		}
+	}
+	if len(cfg.Projects) != 3 {
+		t.Errorf("trusted directories = %d, want 3: %s", len(cfg.Projects), raw)
 	}
 }

@@ -342,7 +342,7 @@ func (c *Claude) followTranscript(ref string) {
 	if home == "" || ref == "" {
 		return
 	}
-	path := filepath.Join(home, ".claude", "projects", strings.ReplaceAll(c.Cmd.Dir, "/", "-"), ref+".jsonl")
+	path := filepath.Join(claudeProjectDir(home, c.Cmd.Dir), ref+".jsonl")
 	c.mu.Lock()
 	if c.tailing == path {
 		c.mu.Unlock()

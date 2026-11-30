@@ -207,14 +207,14 @@ type pgSessions struct{ pool *pgxpool.Pool }
 const sessionCols = `id, owner_id, name, agent, repos, image_tag, pvc_size, storage_class, runtime_class, k8s_access, k8s_namespaces,
 	resources, node_selector, tolerations, env, autonomous, state, state_reason, generation,
 	created_at, updated_at, last_attached_at, last_output_at, deleted_at, no_git_credentials, egress,
-	persona, agent_definition, ai_account, handle, context_compression, interface, conversation, mcp_servers, skills`
+	persona, agent_definition, ai_account, handle, context_compression, interface, conversation, mcp_servers, skills, work_dir`
 
 func scanSession(row pgx.Row) (*Session, error) {
 	var s Session
 	err := row.Scan(&s.ID, &s.OwnerID, &s.Name, &s.Agent, &s.Repos, &s.ImageTag, &s.PVCSize, &s.StorageClass, &s.RuntimeClass, &s.K8sAccess, &s.K8sNamespaces,
 		&s.Resources, &s.NodeSelector, &s.Tolerations, &s.Env, &s.Autonomous, &s.State, &s.StateReason, &s.Generation,
 		&s.CreatedAt, &s.UpdatedAt, &s.LastAttachedAt, &s.LastOutputAt, &s.DeletedAt, &s.NoGitCredentials, &s.Egress,
-		&s.Persona, &s.AgentDefinition, &s.AIAccount, &s.Handle, &s.ContextCompression, &s.Interface, &s.Conversation, &s.MCPServers, &s.Skills)
+		&s.Persona, &s.AgentDefinition, &s.AIAccount, &s.Handle, &s.ContextCompression, &s.Interface, &s.Conversation, &s.MCPServers, &s.Skills, &s.WorkDir)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -267,11 +267,11 @@ func (r pgSessions) Create(ctx context.Context, s *Session) error {
 	normaliseK8s(s)
 	normaliseInterface(s)
 	_, err := r.pool.Exec(ctx, `INSERT INTO sessions (`+sessionCols+`) VALUES
-		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)`,
+		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36)`,
 		s.ID, s.OwnerID, s.Name, s.Agent, s.Repos, s.ImageTag, s.PVCSize, s.StorageClass, s.RuntimeClass, s.K8sAccess, s.K8sNamespaces,
 		s.Resources, s.NodeSelector, s.Tolerations, s.Env, s.Autonomous, s.State, s.StateReason, s.Generation,
 		s.CreatedAt, s.UpdatedAt, s.LastAttachedAt, s.LastOutputAt, s.DeletedAt, s.NoGitCredentials, s.Egress,
-		s.Persona, s.AgentDefinition, s.AIAccount, s.Handle, s.ContextCompression, s.Interface, s.Conversation, s.MCPServers, s.Skills)
+		s.Persona, s.AgentDefinition, s.AIAccount, s.Handle, s.ContextCompression, s.Interface, s.Conversation, s.MCPServers, s.Skills, s.WorkDir)
 	return mapErr(err)
 }
 

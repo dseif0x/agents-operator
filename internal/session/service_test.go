@@ -516,6 +516,66 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// The agent of a session created with exactly one repository starts in
+// it, and stays there (or in /workspace) whatever an edit does to the
+// repository list.
+func TestWorkDir(t *testing.T) {
+	svc, _, u := newService(t)
+	ctx := context.Background()
+	one := []store.Repo{{URL: "https://x/app.git"}}
+	two := []store.Repo{{URL: "https://x/app.git"}, {URL: "https://x/lib.git"}}
+	create := func(name string, req CreateRequest) *store.Session {
+		t.Helper()
+		req.Name, req.Agent = name, "claude"
+		sess, err := svc.Create(ctx, u, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sess
+	}
+	single := create("single", CreateRequest{Repos: one})
+	if single.WorkDir != "app" || svc.View(single).WorkDir != "app" {
+		t.Fatalf("one repository: work dir %q", single.WorkDir)
+	}
+	if s := create("named", CreateRequest{Repos: []store.Repo{{URL: "https://x/app.git", Path: "src"}}}); s.WorkDir != "src" {
+		t.Fatalf("one repository with a directory name: work dir %q", s.WorkDir)
+	}
+	if s := create("shorthand", CreateRequest{RepoURL: "git@github.com:x/tool.git"}); s.WorkDir != "tool" {
+		t.Fatalf("repo_url shorthand: work dir %q", s.WorkDir)
+	}
+	none := create("none", CreateRequest{})
+	multi := create("multi", CreateRequest{Repos: two})
+	if none.WorkDir != "" || multi.WorkDir != "" {
+		t.Fatalf("no or several repositories: work dir %q, %q", none.WorkDir, multi.WorkDir)
+	}
+	// An env var of that name would move the agent behind the hub's back.
+	if _, err := svc.Create(ctx, u, CreateRequest{Name: "env", Agent: "claude", Env: map[string]string{runner.EnvWorkDir: "home"}}); err == nil {
+		t.Fatalf("%s accepted as a session env var", runner.EnvWorkDir)
+	}
+
+	edit := func(sess *store.Session, repos []store.Repo) *store.Session {
+		t.Helper()
+		up, err := svc.Update(ctx, u, sess.ID, CreateRequest{Name: sess.Name, Repos: repos})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return up
+	}
+	// More repositories, another one, none at all: the agent stays put.
+	for _, repos := range [][]store.Repo{two, {{URL: "https://x/lib.git"}}, nil} {
+		if up := edit(single, repos); up.WorkDir != "app" {
+			t.Fatalf("edit to %d repositories moved the agent to %q", len(repos), up.WorkDir)
+		}
+	}
+	// And a session that started in /workspace does not move into a
+	// repository when an edit leaves exactly one.
+	for _, sess := range []*store.Session{none, multi} {
+		if up := edit(sess, one); up.WorkDir != "" {
+			t.Fatalf("edit of %s to one repository moved the agent to %q", sess.Name, up.WorkDir)
+		}
+	}
+}
+
 func TestEgressValidation(t *testing.T) {
 	svc, _, u := newService(t)
 	ctx := context.Background()

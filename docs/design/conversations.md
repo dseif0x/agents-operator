@@ -90,10 +90,11 @@ front of the next input whenever they changed, and again after the CLI
 restarts.
 
 **Continuing a terminal session.** On the first start without a
-conversation id, a Claude Code session resumes the newest transcript in
-`~/.claude/projects/<workspace>/` and imports its last 3000 items into the
-conversation (source `imported`), so a session switched from the terminal
-keeps its context and its history.
+conversation id, a Claude Code session resumes the newest transcript of its
+working directory (`~/.claude/projects/<directory>/`, the path with every
+character that is not a letter or a digit as `-`) and imports its last 3000
+items into the conversation (source `imported`), so a session switched
+from the terminal keeps its context and its history.
 
 The persona, the chat MCP server (`agent-runner mcp`), the context sizes
 and the account setup stay exactly as for terminal sessions.
