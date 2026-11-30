@@ -14,11 +14,11 @@ func (p *Postgres) Chats() Chats { return pgChats{p.pool} }
 
 type pgChats struct{ pool *pgxpool.Pool }
 
-const chatCols = `id, owner_id, name, description, muted, created_at, updated_at`
+const chatCols = `id, owner_id, name, description, muted, no_notifications, created_at, updated_at`
 
 func scanChat(row pgx.Row) (*Chat, error) {
 	var c Chat
-	if err := row.Scan(&c.ID, &c.OwnerID, &c.Name, &c.Description, &c.Muted, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	if err := row.Scan(&c.ID, &c.OwnerID, &c.Name, &c.Description, &c.Muted, &c.NoNotifications, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		return nil, mapErr(err)
 	}
 	return &c, nil
@@ -28,8 +28,8 @@ func (r pgChats) Create(ctx context.Context, c *Chat) error {
 	if c.ID == "" {
 		c.ID = NewID()
 	}
-	return mapErr(r.pool.QueryRow(ctx, `INSERT INTO chats (id, owner_id, name, description, muted) VALUES ($1,$2,$3,$4,$5)
-		RETURNING created_at, updated_at`, c.ID, c.OwnerID, c.Name, c.Description, c.Muted).Scan(&c.CreatedAt, &c.UpdatedAt))
+	return mapErr(r.pool.QueryRow(ctx, `INSERT INTO chats (id, owner_id, name, description, muted, no_notifications) VALUES ($1,$2,$3,$4,$5,$6)
+		RETURNING created_at, updated_at`, c.ID, c.OwnerID, c.Name, c.Description, c.Muted, c.NoNotifications).Scan(&c.CreatedAt, &c.UpdatedAt))
 }
 
 func (r pgChats) Get(ctx context.Context, id string) (*Chat, error) {
@@ -54,8 +54,8 @@ func (r pgChats) List(ctx context.Context, ownerID string) ([]*Chat, error) {
 }
 
 func (r pgChats) Update(ctx context.Context, c *Chat) error {
-	got, err := scanChat(r.pool.QueryRow(ctx, `UPDATE chats SET name=$2, description=$3, muted=$4, updated_at=now() WHERE id=$1 RETURNING `+chatCols,
-		c.ID, c.Name, c.Description, c.Muted))
+	got, err := scanChat(r.pool.QueryRow(ctx, `UPDATE chats SET name=$2, description=$3, muted=$4, no_notifications=$5, updated_at=now() WHERE id=$1 RETURNING `+chatCols,
+		c.ID, c.Name, c.Description, c.Muted, c.NoNotifications))
 	if err != nil {
 		return err
 	}

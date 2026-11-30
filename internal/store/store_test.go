@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func exercise(t *testing.T, st Store) {
 		t.Fatal(err)
 	}
 	if g.Name != "one" || g.Generation != 1 || len(g.Repos) != 1 || g.Repos[0].Path != "r" || g.Repos[0].Branch != "main" || g.Resources.Limits.Memory != "1Gi" || g.NodeSelector["kubernetes.io/arch"] != "amd64" ||
-		len(g.Tolerations) != 1 || g.Env["FOO"] != "bar" || !g.Autonomous || g.LastOutputAt != nil || g.RuntimeClass != "gvisor" || g.K8sAccess != K8sAccessNamespace || len(g.K8sNamespaces) != 2 || g.K8sNamespaces[1] != "staging" || g.WorkDir != "r" {
+		len(g.Tolerations) != 1 || g.Env["FOO"] != "bar" || !g.Autonomous || g.LastOutputAt != nil || g.RuntimeClass != "gvisor" || g.K8sAccess != K8sAccessNamespace || len(g.K8sNamespaces) != 2 || g.K8sNamespaces[1] != "staging" || g.WorkDir != "r" || g.NoNotifications {
 		t.Fatalf("round trip lost data: %+v", g)
 	}
 	if err := st.Sessions().Create(ctx, &Session{OwnerID: adm.ID, Name: "two", Agent: "codex", PVCSize: "1Gi", State: StateStopped}); err != nil {
@@ -104,6 +105,7 @@ func exercise(t *testing.T, st Store) {
 	edited := *g
 	edited.Name, edited.ImageTag, edited.K8sAccess, edited.K8sNamespaces, edited.Autonomous = "renamed", "1.2.3", K8sAccessReadOnly, nil, false
 	edited.NoGitCredentials = true
+	edited.NoNotifications = true
 	edited.ContextCompression = true
 	edited.Egress = []string{"192.168.1.10:8080"}
 	edited.Persona, edited.AgentDefinition = "Be terse.", "---\nname: a\n---\nb"
@@ -112,7 +114,7 @@ func exercise(t *testing.T, st Store) {
 	edited.State = StateRunning // ignored
 	edited.WorkDir = "two"      // ignored: fixed at creation
 	ed, err := st.Sessions().Update(ctx, &edited)
-	if err != nil || ed.Name != "renamed" || ed.ImageTag != "1.2.3" || ed.K8sAccess != K8sAccessReadOnly || len(ed.K8sNamespaces) != 0 || ed.K8sNamespaces == nil || ed.Autonomous || !ed.NoGitCredentials || !ed.ContextCompression || len(ed.Egress) != 1 || ed.Persona != "Be terse." || ed.AgentDefinition == "" || ed.Egress[0] != "192.168.1.10:8080" || len(ed.Repos) != 2 || ed.Env["A"] != "b" || ed.State != StateCreating || ed.Generation != 1 || ed.WorkDir != "r" {
+	if err != nil || ed.Name != "renamed" || ed.ImageTag != "1.2.3" || ed.K8sAccess != K8sAccessReadOnly || len(ed.K8sNamespaces) != 0 || ed.K8sNamespaces == nil || ed.Autonomous || !ed.NoGitCredentials || !ed.NoNotifications || !ed.ContextCompression || len(ed.Egress) != 1 || ed.Persona != "Be terse." || ed.AgentDefinition == "" || ed.Egress[0] != "192.168.1.10:8080" || len(ed.Repos) != 2 || ed.Env["A"] != "b" || ed.State != StateCreating || ed.Generation != 1 || ed.WorkDir != "r" {
 		t.Fatalf("Update = %+v, %v", ed, err)
 	}
 	if _, err := st.Sessions().Update(ctx, &Session{ID: NewID()}); err != ErrNotFound {
@@ -378,8 +380,28 @@ func exercise(t *testing.T, st Store) {
 		t.Fatal("a removed member kept its queue")
 	}
 	chat.Name, chat.Muted = "renamed", true
-	if err := st.Chats().Update(ctx, chat); err != nil || chat.Name != "renamed" || !chat.Muted {
+	if err := st.Chats().Update(ctx, chat); err != nil || chat.Name != "renamed" || !chat.Muted || chat.NoNotifications {
 		t.Fatalf("update chat = %+v, %v", chat, err)
+	}
+	chat.NoNotifications = true
+	if err := st.Chats().Update(ctx, chat); err != nil || !chat.NoNotifications || !chat.Muted {
+		t.Fatalf("notifications off = %+v, %v", chat, err)
+	}
+	if got, err := st.Chats().Get(ctx, chat.ID); err != nil || !got.NoNotifications {
+		t.Fatalf("chat after the update = %+v, %v", got, err)
+	}
+	quiet := &Chat{OwnerID: adm.ID, Name: "quiet", NoNotifications: true}
+	if err := st.Chats().Create(ctx, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Chats().Get(ctx, quiet.ID); err != nil || !got.NoNotifications || got.Muted {
+		t.Fatalf("chat created without notifications = %+v, %v", got, err)
+	}
+	if err := st.Sessions().Create(ctx, &Session{OwnerID: adm.ID, Name: "quiet", Agent: "claude", PVCSize: "1Gi", State: StateStopped, NoNotifications: true}); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := st.Sessions().List(ctx, adm.ID); err != nil || !slices.ContainsFunc(list, func(s *Session) bool { return s.Name == "quiet" && s.NoNotifications }) {
+		t.Fatalf("session created without notifications: %+v, %v", list, err)
 	}
 	if list, _ := st.Chats().List(ctx, u.ID); len(list) != 1 {
 		t.Fatalf("list = %+v", list)
@@ -469,5 +491,33 @@ func TestNewID(t *testing.T) {
 	}
 	if NewID() == id {
 		t.Fatal("ids not random")
+	}
+}
+
+// TestNotificationsDefault: a session and a chat from before the setting,
+// and one an older hub writes while the new schema is live (it does not
+// name the columns), have notifications on.
+func TestNotificationsDefault(t *testing.T) {
+	pg, ok := stores(t)["postgres"].(*Postgres)
+	if !ok {
+		return // stores logged why
+	}
+	ctx := context.Background()
+	u := &User{Username: "notify-owner", PasswordHash: "h"}
+	if err := pg.Users().Create(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	sid, cid := NewID(), NewID()
+	if _, err := pg.pool.Exec(ctx, `INSERT INTO sessions (id, owner_id, name, agent, pvc_size, state) VALUES ($1,$2,'old','claude','1Gi','stopped')`, sid, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.pool.Exec(ctx, `INSERT INTO chats (id, owner_id, name) VALUES ($1,$2,'old')`, cid, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := pg.Sessions().Get(ctx, sid); err != nil || s.NoNotifications {
+		t.Fatalf("session = %+v, %v", s, err)
+	}
+	if c, err := pg.Chats().Get(ctx, cid); err != nil || c.NoNotifications {
+		t.Fatalf("chat = %+v, %v", c, err)
 	}
 }

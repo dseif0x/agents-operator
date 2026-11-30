@@ -247,6 +247,7 @@ func (r memSessions) Update(_ context.Context, s *Session) (*Session, error) {
 	normaliseK8s(cur)
 	cur.Resources, cur.NodeSelector, cur.Tolerations, cur.Env, cur.Autonomous = s.Resources, s.NodeSelector, s.Tolerations, s.Env, s.Autonomous
 	cur.NoGitCredentials = s.NoGitCredentials
+	cur.NoNotifications = s.NoNotifications
 	cur.ContextCompression = s.ContextCompression
 	cur.Egress = append([]string{}, s.Egress...)
 	cur.Persona, cur.AgentDefinition = s.Persona, s.AgentDefinition

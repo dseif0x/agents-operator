@@ -127,3 +127,53 @@ func TestChatsAPI(t *testing.T) {
 		t.Fatalf("delete = %d", resp.StatusCode)
 	}
 }
+
+func TestNotificationsAPI(t *testing.T) {
+	e := newEnv(t)
+	e.login(t)
+	// Sessions: on unless turned off, at creation or by an edit; an edit
+	// that does not mention them keeps what is set.
+	resp, loud := e.do(t, http.MethodPost, "/api/v1/sessions", map[string]any{"name": "loud", "agent": "claude"}, "hub.test")
+	if resp.StatusCode != http.StatusCreated || loud["notifications"] != true {
+		t.Fatalf("create = %d %v", resp.StatusCode, loud)
+	}
+	resp, quiet := e.do(t, http.MethodPost, "/api/v1/sessions", map[string]any{"name": "quiet", "agent": "claude", "notifications": false}, "hub.test")
+	if resp.StatusCode != http.StatusCreated || quiet["notifications"] != false {
+		t.Fatalf("create without notifications = %d %v", resp.StatusCode, quiet)
+	}
+	sid := quiet["id"].(string)
+	if resp, s := e.do(t, http.MethodPatch, "/api/v1/sessions/"+sid, map[string]any{"name": "quiet-2"}, "hub.test"); resp.StatusCode != http.StatusOK || s["name"] != "quiet-2" || s["notifications"] != false {
+		t.Fatalf("edit that keeps them off = %d %v", resp.StatusCode, s)
+	}
+	if resp, s := e.do(t, http.MethodPatch, "/api/v1/sessions/"+sid, map[string]any{"name": "quiet-2", "notifications": true}, "hub.test"); resp.StatusCode != http.StatusOK || s["notifications"] != true {
+		t.Fatalf("turned on = %d %v", resp.StatusCode, s)
+	}
+	if resp, s := e.do(t, http.MethodPatch, "/api/v1/sessions/"+loud["id"].(string), map[string]any{"name": "loud", "notifications": false}, "hub.test"); resp.StatusCode != http.StatusOK || s["notifications"] != false {
+		t.Fatalf("turned off = %d %v", resp.StatusCode, s)
+	}
+	if resp, s := e.do(t, http.MethodGet, "/api/v1/sessions/"+loud["id"].(string), nil, "hub.test"); resp.StatusCode != http.StatusOK || s["notifications"] != false {
+		t.Fatalf("get = %d %v", resp.StatusCode, s)
+	}
+	if resp, _ := e.do(t, http.MethodPatch, "/api/v1/sessions/"+sid, map[string]any{"name": "quiet-2", "notifications": "no"}, "hub.test"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("not a boolean = %d", resp.StatusCode)
+	}
+
+	// Chats the same.
+	resp, chat := e.do(t, http.MethodPost, "/api/v1/chats", map[string]any{"name": "launch", "members": []string{sid}}, "hub.test")
+	if resp.StatusCode != http.StatusCreated || chat["notifications"] != true {
+		t.Fatalf("chat = %d %v", resp.StatusCode, chat)
+	}
+	cid := chat["id"].(string)
+	if resp, c := e.do(t, http.MethodPatch, "/api/v1/chats/"+cid, map[string]any{"notifications": false}, "hub.test"); resp.StatusCode != http.StatusOK || c["notifications"] != false || c["muted"] != false {
+		t.Fatalf("chat turned off = %d %v", resp.StatusCode, c)
+	}
+	if resp, c := e.do(t, http.MethodPatch, "/api/v1/chats/"+cid, map[string]any{"name": "launch-2", "muted": true}, "hub.test"); resp.StatusCode != http.StatusOK || c["notifications"] != false || c["muted"] != true {
+		t.Fatalf("chat change that keeps them off = %d %v", resp.StatusCode, c)
+	}
+	if resp, c := e.do(t, http.MethodGet, "/api/v1/chats/"+cid, nil, "hub.test"); resp.StatusCode != http.StatusOK || c["notifications"] != false {
+		t.Fatalf("chat get = %d %v", resp.StatusCode, c)
+	}
+	if resp, c := e.do(t, http.MethodPost, "/api/v1/chats", map[string]any{"name": "quiet", "notifications": false}, "hub.test"); resp.StatusCode != http.StatusCreated || c["notifications"] != false {
+		t.Fatalf("chat created without notifications = %d %v", resp.StatusCode, c)
+	}
+}

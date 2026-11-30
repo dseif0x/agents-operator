@@ -117,6 +117,9 @@ type ChatView struct {
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 	membersBy   map[string]int // session id -> index in Members
+	// Notifications: whether the hub sends push notifications about what
+	// agents write in the chat.
+	Notifications bool `json:"notifications"`
 }
 
 // MemberView is a session in a chat.
@@ -176,6 +179,9 @@ type ChatInput struct {
 	Description *string  `json:"description"`
 	Muted       *bool    `json:"muted"`
 	Members     []string `json:"members"` // session ids, on create
+	// Notifications false sends no push notifications about the chat's
+	// messages. Default true; on a change, absent keeps the current value.
+	Notifications *bool `json:"notifications"`
 }
 
 // ChatFile is a file (an image or anything else) posted with a message.
@@ -214,7 +220,7 @@ func (s *Service) CreateChat(ctx context.Context, owner *store.User, in ChatInpu
 	if err != nil {
 		return nil, err
 	}
-	c := &store.Chat{OwnerID: owner.ID, Name: name}
+	c := &store.Chat{OwnerID: owner.ID, Name: name, NoNotifications: in.Notifications != nil && !*in.Notifications}
 	if in.Description != nil {
 		if c.Description, err = cleanDescription(*in.Description); err != nil {
 			return nil, err
@@ -244,7 +250,8 @@ func cleanDescription(d string) (string, error) {
 	return d, nil
 }
 
-// UpdateChat renames a chat, changes its description or mutes it.
+// UpdateChat renames a chat, changes its description, mutes it or turns
+// its notifications on or off.
 func (s *Service) UpdateChat(ctx context.Context, owner *store.User, id string, in ChatInput) (*ChatView, error) {
 	c, err := s.ownChat(ctx, owner, id)
 	if err != nil {
@@ -263,6 +270,9 @@ func (s *Service) UpdateChat(ctx context.Context, owner *store.User, id string, 
 	if in.Muted != nil {
 		// Muting stops new deliveries; what was queued before still goes out.
 		c.Muted = *in.Muted
+	}
+	if in.Notifications != nil {
+		c.NoNotifications = !*in.Notifications
 	}
 	if err := s.Store.Chats().Update(ctx, c); err != nil {
 		return nil, err
@@ -365,7 +375,7 @@ func (s *Service) GetChat(ctx context.Context, owner *store.User, id string) (*C
 }
 
 func (s *Service) chatView(ctx context.Context, owner *store.User, c *store.Chat) (*ChatView, error) {
-	v := &ChatView{ID: c.ID, Name: c.Name, Description: c.Description, Muted: c.Muted, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+	v := &ChatView{ID: c.ID, Name: c.Name, Description: c.Description, Muted: c.Muted, Notifications: !c.NoNotifications, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		Members: []MemberView{}, membersBy: map[string]int{}}
 	members, err := s.Store.Chats().Members(ctx, c.ID)
 	if err != nil {
@@ -703,8 +713,9 @@ func (s *Service) post(ctx context.Context, owner *store.User, c *store.Chat, au
 			s.Uplinks.Notify(sid)
 		}
 	}
-	// The owner hears about what agents write (not about their own posts).
-	if author != nil && s.Push != nil {
+	// The owner hears about what agents write (not about their own posts),
+	// unless the chat's notifications are off.
+	if author != nil && s.Push != nil && !c.NoNotifications {
 		body := plainText(text, 160)
 		if body == "" && len(files) > 0 {
 			body = fmt.Sprintf("📎 %d file(s)", len(files))

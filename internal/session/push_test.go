@@ -3,12 +3,14 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/dseif0x/agents-operator/internal/push"
 	"github.com/dseif0x/agents-operator/internal/runner"
 	"github.com/dseif0x/agents-operator/internal/runner/convo"
+	"github.com/dseif0x/agents-operator/internal/store"
 )
 
 type fakePusher struct {
@@ -158,5 +160,149 @@ func TestAgentFiles(t *testing.T) {
 	}
 	if _, err := svc.AgentShareFiles(ctx, sess, runner.ShareFileArgs{Files: []runner.UplinkFile{{Name: "empty"}}}); err == nil {
 		t.Fatal("an empty file was shared")
+	}
+}
+
+// A session with notifications off sends no push for anything it does. The
+// conversation and what the UI hears of it are as before.
+func TestSessionNotificationsOff(t *testing.T) {
+	svc, _, u := newService(t)
+	fp := &fakePusher{}
+	svc.Push = fp
+	ctx := context.Background()
+	off, on := false, true
+	loud, err := svc.Create(ctx, u, CreateRequest{Name: "loud", Agent: "claude"})
+	if err != nil || !svc.View(loud).Notifications {
+		t.Fatalf("notifications are on unless turned off: %+v, %v", loud, err)
+	}
+	sess, err := svc.Create(ctx, u, CreateRequest{Name: "impl", Agent: "claude", Notifications: &off})
+	if err != nil || svc.View(sess).Notifications {
+		t.Fatalf("created without notifications: %+v, %v", sess, err)
+	}
+	events, cancel := svc.Broker.Subscribe(u.ID)
+	defer cancel()
+
+	live := func(state, detail string) *Live {
+		return &Live{Status: runner.Status{Activity: &runner.Activity{State: state, Detail: detail}}}
+	}
+	// Everything a session notifies about: a question, the end of a turn, a
+	// failed turn, and for a terminal session a permission prompt and an
+	// error. waiting reports whether the question was stored as pending
+	// and announced to the UI.
+	everything := func(sess *store.Session, n string) (waiting bool) {
+		t.Helper()
+		apply := func(evs ...convo.Event) {
+			t.Helper()
+			if err := svc.ApplyEvents(ctx, sess, evs); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for len(events) > 0 {
+			<-events
+		}
+		apply(convo.Event{Type: convo.EventTurnStarted, Turn: "t" + n},
+			convo.Event{Type: convo.EventRequest, Turn: "t" + n, Request: &convo.Request{ID: "r" + n, Kind: "question", Questions: []convo.Question{{ID: "q", Question: "Which branch?"}}}})
+		it, err := svc.Store.Conversations().GetItem(ctx, sess.ID, store.MainThread, "request:r"+n)
+		waiting = err == nil && it.Status == "pending"
+		announced := false
+		for len(events) > 0 {
+			if ev := <-events; ev.Type == "item" && ev.ID == sess.ID && ev.Item.Key == "request:r"+n && ev.Item.Status == "pending" {
+				announced = true
+			}
+		}
+		apply(convo.Event{Type: convo.EventItem, Turn: "t" + n, Item: &convo.Item{Key: "a" + n, Kind: convo.KindText, Status: convo.StatusDone, Text: "Done."}},
+			convo.Event{Type: convo.EventTurnEnded, Turn: "t" + n, Status: convo.StatusDone})
+		apply(convo.Event{Type: convo.EventTurnStarted, Turn: "f" + n}, convo.Event{Type: convo.EventTurnEnded, Turn: "f" + n, Status: convo.StatusFailed, Error: "rate limited"})
+		svc.notifyActivity(sess, live(runner.ActivityThinking, ""), live(runner.ActivityNeedsPermission, "Bash: rm -rf build"))
+		svc.notifyActivity(sess, &Live{}, live(runner.ActivityError, "authentication_failed"))
+		return waiting && announced
+	}
+
+	if !everything(sess, "1") {
+		t.Fatal("without notifications the question did not reach the conversation")
+	}
+	if len(fp.sent) != 0 {
+		t.Fatalf("sent with notifications off: %+v", fp.sent)
+	}
+	// An edit that does not mention them keeps them off.
+	sess, err = svc.Update(ctx, u, sess.ID, CreateRequest{Name: "impl2"})
+	if err != nil || sess.Name != "impl2" || svc.View(sess).Notifications {
+		t.Fatalf("after an edit: %+v, %v", sess, err)
+	}
+	everything(sess, "2")
+	if len(fp.sent) != 0 {
+		t.Fatalf("sent after an edit that kept them off: %+v", fp.sent)
+	}
+	// Another session of the same owner is not affected.
+	if !everything(loud, "3") || len(fp.sent) != 5 {
+		t.Fatalf("the other session sent %d: %+v", len(fp.sent), fp.sent)
+	}
+	// Turned on again, on a session that keeps running: the next events notify.
+	fp.sent = nil
+	if sess, err = svc.Update(ctx, u, sess.ID, CreateRequest{Name: "impl2", Notifications: &on}); err != nil || !svc.View(sess).Notifications {
+		t.Fatalf("turned on: %+v, %v", sess, err)
+	}
+	if !everything(sess, "4") {
+		t.Fatal("the question did not reach the conversation")
+	}
+	var titles []string
+	for _, n := range fp.sent {
+		titles = append(titles, n.Title)
+	}
+	if want := []string{"impl2 needs you", "impl2", "impl2 hit an error", "impl2 needs you", "impl2 hit an error"}; !slices.Equal(titles, want) {
+		t.Fatalf("sent with notifications on = %q, want %q", titles, want)
+	}
+}
+
+// A chat with notifications off sends no push for what agents write in it;
+// the messages, their deliveries and the unread count are as before.
+func TestChatNotificationsOff(t *testing.T) {
+	svc, u, ss, c := chatFixture(t)
+	fp := &fakePusher{}
+	svc.Push = fp
+	ctx := context.Background()
+	off, on := false, true
+	if !c.Notifications {
+		t.Fatalf("notifications are on unless turned off: %+v", c)
+	}
+	if v, err := svc.UpdateChat(ctx, u, c.ID, ChatInput{Notifications: &off}); err != nil || v.Notifications || v.Muted {
+		t.Fatalf("turned off: %+v, %v", v, err)
+	}
+	m, err := svc.AgentPost(ctx, ss[1], c.ID, "merged", 0, nil, "")
+	if err != nil || len(m.Deliveries) != 2 {
+		t.Fatalf("message = %+v, %v", m, err)
+	}
+	if len(fp.sent) != 0 {
+		t.Fatalf("sent with notifications off: %+v", fp.sent)
+	}
+	if v, err := svc.GetChat(ctx, u, c.ID); err != nil || v.Unread != 1 || v.LastMessage == nil || v.LastMessage.Text != "merged" {
+		t.Fatalf("chat = %+v, %v", v, err)
+	}
+	// A change that does not mention them keeps them off.
+	name := "launch-2"
+	if v, err := svc.UpdateChat(ctx, u, c.ID, ChatInput{Name: &name}); err != nil || v.Name != name || v.Notifications {
+		t.Fatalf("renamed: %+v, %v", v, err)
+	}
+	if _, err := svc.AgentPost(ctx, ss[1], c.ID, "still quiet", 0, nil, ""); err != nil || len(fp.sent) != 0 {
+		t.Fatalf("sent after a rename: %+v, %v", fp.sent, err)
+	}
+	// Another chat with the same agent is not affected, and one can be
+	// created without notifications.
+	other, err := svc.CreateChat(ctx, u, ChatInput{Name: &name, Members: []string{ss[1].ID}})
+	if err != nil || !other.Notifications {
+		t.Fatalf("another chat: %+v, %v", other, err)
+	}
+	if _, err := svc.AgentPost(ctx, ss[1], other.ID, "over here", 0, nil, ""); err != nil || len(fp.sent) != 1 || fp.sent[0].URL != "/chats/"+other.ID {
+		t.Fatalf("the other chat sent %+v, %v", fp.sent, err)
+	}
+	if quiet, err := svc.CreateChat(ctx, u, ChatInput{Name: &name, Notifications: &off}); err != nil || quiet.Notifications {
+		t.Fatalf("created without notifications: %+v, %v", quiet, err)
+	}
+	// Turned on again.
+	if v, err := svc.UpdateChat(ctx, u, c.ID, ChatInput{Notifications: &on}); err != nil || !v.Notifications {
+		t.Fatalf("turned on: %+v, %v", v, err)
+	}
+	if _, err := svc.AgentPost(ctx, ss[1], c.ID, "back", 0, nil, ""); err != nil || len(fp.sent) != 2 || fp.sent[1].URL != "/chats/"+c.ID {
+		t.Fatalf("sent with notifications on again: %+v, %v", fp.sent, err)
 	}
 }
