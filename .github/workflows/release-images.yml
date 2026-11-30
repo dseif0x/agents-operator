@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: false
@@ -109,7 +109,7 @@ jobs:
       # The Dockerfiles' Go module and build caches (RUN --mount=type=cache)
       # live in the builder only; carry them from run to run so go build is
       # incremental instead of compiling everything every release.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: gocache
         with:
           path: |
