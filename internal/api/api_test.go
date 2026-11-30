@@ -38,6 +38,7 @@ func (noResolver) Endpoint(context.Context, string) (term.Endpoint, error) {
 
 type env struct {
 	srv    *httptest.Server
+	api    *Server
 	store  *store.Memory
 	client *http.Client
 	csrf   string
@@ -66,7 +67,7 @@ func newEnv(t *testing.T) *env {
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	jar := &cookieJar{}
-	return &env{srv: srv, store: st, client: &http.Client{Jar: jar}}
+	return &env{srv: srv, api: s, store: st, client: &http.Client{Jar: jar}}
 }
 
 // cookieJar is a minimal jar that keeps every cookie for every URL.

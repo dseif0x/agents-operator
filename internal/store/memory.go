@@ -24,6 +24,7 @@ type Memory struct {
 	mems        *memMemoryData
 	skills      *memSkillData
 	push        *memPushData
+	tokens      *memTokenData
 	events      map[string][]*Event
 	usage       map[string]map[string]int
 	nextEvent   int64
@@ -42,6 +43,7 @@ func NewMemory() *Memory {
 		mems:        &memMemoryData{},
 		skills:      &memSkillData{},
 		push:        &memPushData{subs: map[string]*PushSubscription{}, settings: map[string]string{}},
+		tokens:      &memTokenData{},
 		events:      map[string][]*Event{},
 		usage:       map[string]map[string]int{},
 	}
@@ -312,6 +314,7 @@ func (r memSessions) Delete(_ context.Context, id string) error {
 	defer r.m.mu.Unlock()
 	delete(r.m.sessions, id)
 	delete(r.m.events, id)
+	r.m.tokens.forgetSession(id)
 	return nil
 }
 

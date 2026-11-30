@@ -389,6 +389,7 @@ type Store interface {
 	Memories() Memories
 	Skills() Skills
 	Push() PushSubscriptions
+	Tokens() APITokens
 	Settings() Settings
 	Events() Events
 	RepoUsage() RepoUsage

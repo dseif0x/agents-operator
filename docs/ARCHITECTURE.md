@@ -17,7 +17,7 @@ agents-operator is a self-hosted mission control for AI coding agents. Every ses
 | --- | --- | --- |
 | **hub** (`cmd/agents-operator`) | Deployment, 1 replica, distroless, leader Lease for rolling updates | REST API, SSE feed, WebSocket terminal proxy, reconciler (leader only), embedded SPA |
 | **agent-runner** (`cmd/agent-runner`) | PID 1 in every session pod (under tini) | The PTY, the 2 MiB scrollback ring buffer, the runner WebSocket on `:7681`, the loopback hook endpoint on `127.0.0.1:7682` that turns Claude Code's hook events into the session's activity |
-| **Postgres** | Bitnami subchart or external | users, sessions, session_events, accounts, user_profiles, chats (members, messages, images, deliveries, read markers) |
+| **Postgres** | Bitnami subchart or external | users, sessions, session_events, accounts, user_profiles, api_tokens, chats (members, messages, images, deliveries, read markers) |
 
 The browser only talks to the hub. The hub reaches runners by pod IP on the cluster network and is the only component that calls the Kubernetes API. Session pods have no Kubernetes identity at all (`automountServiceAccountToken: false`).
 
@@ -27,13 +27,13 @@ The browser only talks to the hub. The hub reaches runners by pod IP on the clus
 | --- | --- |
 | `internal/config` | Typed config from `AGENTS_OPERATOR_*` env; fails fast |
 | `internal/store` | Postgres via pgx; goose migrations embedded and applied under an advisory lock; in-memory implementation for tests |
-| `internal/auth` | argon2id passwords, HMAC-signed cookie sessions, CSRF tokens, login rate limit, runner token minting; `Authenticator` is the OIDC seam |
+| `internal/auth` | argon2id passwords, HMAC-signed cookie sessions, CSRF tokens, login rate limit, API and runner token minting; `Authenticator` is the OIDC seam |
 | `internal/k8s` | Client (in-cluster, kubeconfig fallback) and label-filtered informers for Pods, PVCs, Secrets |
 | `internal/reconcile` | Pure spec builders (`BuildPVC`, `BuildSecret`, `BuildPod`) and the level-triggered converge loop; `Orchestrator` is the seam for a future Sandbox-CRD backend |
 | `internal/session` | Create/start/stop/delete, ownership checks, runner status poller, idle policy, SSE broker, per-user credential Secrets, chats and their uplinks to runners, Prometheus metrics |
 | `internal/names` | Docker-style session handles (`eager_turing`) |
 | `internal/term` | The WebSocket pipe browser ↔ hub ↔ runner; status, scrollback and control helpers |
-| `internal/api` | HTTP handlers, middleware (host allowlist, cookie auth, CSRF, security headers), SSE |
+| `internal/api` | HTTP handlers, middleware (host allowlist, cookie or API token auth, CSRF, what a token may call, security headers), SSE |
 | `internal/ui` | `embed.FS` of `internal/ui/dist` behind the `ui` build tag; a 503 stub otherwise |
 | `internal/runner` | Protocol types shared by hub and runner; `internal/runner/server` is the runner implementation |
 
@@ -117,6 +117,16 @@ New Claude Code, Codex and OpenCode sessions run as conversations (`sessions.int
 ## Routines
 
 Agents and chats run routines (`docs/design/routines.md`): an instruction on a schedule (`internal/routine`: once, hourly, every n hours, daily, weekdays, weekly, monthly, yearly, cron; in a time zone) or when a signed webhook arrives (`POST /api/v1/hooks/{id}`, no login, HMAC or bearer secret). The leader fires due routines from its poll loop; an agent routine is a queued conversation input (a stopped agent is started), a chat routine a message in the chat. Runs (`routine_runs`) follow the turn that works on them; the agent's `routine_no_update` and `routine_report_failure` tools mark a run quiet or failed. API: `/api/v1/routines` (CRUD, `/run`, `/secret`, `/runs`, `/calendar`).
+
+## API tokens
+
+A program signs in with a personal API token (`Authorization: Bearer aop_…`) instead of the browser login (`internal/api/tokens.go`, `internal/auth/token.go`; how to use one: [OPERATIONS.md](OPERATIONS.md#using-the-api-from-a-program)).
+
+- **Tokens** (`api_tokens`): the prefix `aop_` and 32 random bytes. The owner sees a token once, when it is made on the account page; the hub stores its SHA-256 and finds it by that. A token has a name, an optional expiry and the time it was last used (to the minute). Making, listing and revoking tokens (`/api/v1/me/tokens`) needs a browser login: no token reaches those routes.
+- **Signing in**: a request with an `Authorization: Bearer` header is authenticated by that token alone. A bad token is refused even when a valid cookie comes with it, so the CSRF check, which such a request skips (a program sends the token on purpose; a browser never adds it by itself), is never skipped for a cookie login. Everything in front stays: the Host allowlist, and the rate limiter, which counts failed tokens per address under a key of its own (as for webhooks), so guessing tokens locks that address out of token requests and nobody out of the login page. A token of a disabled user, an expired or a revoked one is refused like an unknown one. The webhook route keeps its own bearer secret (`whsec_…`, checked by the routine); it is not behind the login, so neither is taken for the other.
+- **What a token may call** is a table of route patterns, `tokenRoutes`. A route that is not in it needs a browser login, so a new route is closed to tokens until it is listed (a test fails until a new route is either listed or named as one for the browser). The gate asks the router which route a request goes to rather than reading the path itself. Left out for every token: the tokens themselves; changing accounts, the profile and the skill library, and `save-login` (reading `/me` is allowed, to create a session; changing an account's base URL would send its key somewhere else); the terminal and its scrollback, a shell next to the session's credentials; a new webhook secret for a routine; push subscriptions and presence.
+- **Restricted tokens** (`api_tokens.restricted`, `api_token_sessions`) reach only chosen sessions and only the routes that show a session as a chat and drive it: the session and the list (without environment variables, which often hold keys, and without the hub's defaults), its conversation and files, sending, editing and withdrawing messages, stopping a turn, answering the agent's requests, start and stop, and the event stream, where they get the `session`, `item` and `deleted` events of their sessions and nothing else. Another session answers 404, as one that does not exist does. A deleted session leaves the token (the row goes with it); the token stays restricted, so one that lost its last session reaches nothing. An open event stream ends within one keepalive (25 s) of its token being revoked.
+- An unrestricted token is its user for sessions, chats and routines. It cannot read or replace stored credentials through the API, but it creates and changes agents, and agents work with the owner's accounts: it deserves the care a password does.
 
 ## Notifications and PWA
 
