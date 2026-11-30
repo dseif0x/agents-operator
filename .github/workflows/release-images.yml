@@ -109,7 +109,7 @@ jobs:
       # The Dockerfiles' Go module and build caches (RUN --mount=type=cache)
       # live in the builder only; carry them from run to run so go build is
       # incremental instead of compiling everything every release.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: gocache
         with:
           path: |
