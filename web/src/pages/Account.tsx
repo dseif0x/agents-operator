@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, type Account as AccountInfo, type AccountInput, type Profile, type Skill, type User } from "../api";
+import { api, type Account as AccountInfo, type AccountInput, type ApiToken, type Profile, type Session, type Skill, type User } from "../api";
 import { Nav } from "../components/Nav";
 import { NotificationsCard } from "../components/Notifications";
 import { timeAgo } from "../util";
@@ -271,6 +271,7 @@ export function Account(props: { user: User; onLogout: () => void; embedded?: bo
 
         <IdentityForm profile={profile} onSave={(p) => saveProfile(p, "Git identity saved.")} />
         <NotificationsCard />
+        <TokensCard onError={setError} />
       </div>
     </div>
   );
@@ -564,6 +565,209 @@ function SkillForm(props: { skill?: Skill; onCancel: () => void; onSaved: (msg: 
       <div class="row" style="margin-top:10px">
         <button class="btn primary" disabled={busy}>
           {busy ? "Saving…" : s ? "Save" : "Add"}
+        </button>
+        <button type="button" class="btn" onClick={props.onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** How long a new token lasts: days, or "" for one that does not expire. */
+const TOKEN_LIFETIMES: { days: string; label: string }[] = [
+  { days: "", label: "Never" },
+  { days: "30", label: "In 30 days" },
+  { days: "90", label: "In 90 days" },
+  { days: "365", label: "In a year" },
+];
+
+/** Personal API tokens: what a program signs in with instead of the password. */
+function TokensCard(props: { onError: (msg: string) => void }) {
+  const [tokens, setTokens] = useState<ApiToken[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [adding, setAdding] = useState(false);
+  // The token just made. It is on the page until dismissed and nowhere after that.
+  const [made, setMade] = useState<ApiToken | null>(null);
+  const [copied, setCopied] = useState(false);
+  const load = () =>
+    api
+      .tokens()
+      .then((r) => setTokens(r.tokens))
+      .catch((e) => props.onError((e as Error).message));
+  useEffect(() => {
+    load();
+    api
+      .sessions()
+      .then((r) => setSessions(r.sessions))
+      .catch(() => {});
+  }, []);
+  const revoke = async (t: ApiToken) => {
+    if (!confirm(`Revoke ${t.name}? Whatever uses this token stops working right away.`)) return;
+    try {
+      await api.deleteToken(t.id);
+      if (made?.id === t.id) setMade(null);
+      load();
+    } catch (e) {
+      props.onError((e as Error).message);
+    }
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(made?.token ?? "");
+      setCopied(true);
+    } catch {
+      // clipboard denied: the token can still be selected by hand
+    }
+  };
+  const reach = (t: ApiToken) => {
+    if (!t.restricted) return "all agents, chats and routines";
+    if (t.sessions.length === 0) return "no agent left: the ones it was for were deleted";
+    return t.sessions.map((id) => sessions.find((s) => s.id === id)?.name ?? "an agent").join(", ");
+  };
+  const expired = (t: ApiToken) => t.expires_at !== null && new Date(t.expires_at).getTime() <= Date.now();
+  return (
+    <section class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h3 style="margin:0">API tokens</h3>
+        {!adding && (
+          <button type="button" class="btn small primary" onClick={() => setAdding(true)}>
+            Add token
+          </button>
+        )}
+      </div>
+      <p class="muted" style="margin:6px 0 10px;font-size:13px">
+        For a program that uses the API: it sends a token as <code>Authorization: Bearer</code> instead of logging in with your password. A
+        token for selected agents only reads their conversations, sends them messages, answers their questions and starts and stops them.
+        No token changes accounts, makes or revokes tokens, or opens a terminal.
+      </p>
+      {made?.token && (
+        <div class="account-form" style="padding-top:10px">
+          <div style="font-size:14px">
+            <b>{made.name}</b> was added. Copy the token now: it is not shown again.
+          </div>
+          <code class="mono" style="display:block;margin:8px 0;overflow-wrap:anywhere;user-select:all">
+            {made.token}
+          </code>
+          <div class="row">
+            <button type="button" class="btn small primary" onClick={copy}>
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button type="button" class="btn small" onClick={() => setMade(null)}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+      {adding && (
+        <TokenForm
+          sessions={sessions}
+          onCancel={() => setAdding(false)}
+          onSaved={(t) => {
+            setAdding(false);
+            setCopied(false);
+            setMade(t);
+            load();
+          }}
+        />
+      )}
+      {tokens.length === 0 && !adding && <div class="muted">No API tokens yet.</div>}
+      {tokens.map((t) => (
+        <div class="account-row">
+          <div class="account-main">
+            <b>{t.name}</b>
+            <span class="muted"> · {reach(t)}</span>
+            <div class="muted account-sub">
+              added {timeAgo(t.created_at)} · {t.last_used_at ? <>last used {timeAgo(t.last_used_at)}</> : <>never used</>} ·{" "}
+              {t.expires_at === null ? (
+                <>does not expire</>
+              ) : expired(t) ? (
+                <span class="error-text">expired {new Date(t.expires_at).toLocaleDateString()}</span>
+              ) : (
+                <>expires {new Date(t.expires_at).toLocaleDateString()}</>
+              )}
+            </div>
+          </div>
+          <div class="account-actions">
+            <button type="button" class="btn small danger" onClick={() => revoke(t)}>
+              Revoke
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function TokenForm(props: { sessions: Session[]; onCancel: () => void; onSaved: (t: ApiToken) => void }) {
+  const [name, setName] = useState("");
+  // The narrow kind first: a token for everything is the one to choose on purpose.
+  const [restricted, setRestricted] = useState(true);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [days, setDays] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const toggle = (id: string, on: boolean) => setPicked(on ? [...picked, id] : picked.filter((x) => x !== id));
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const expires = days ? new Date(Date.now() + Number(days) * 86400_000).toISOString() : undefined;
+      props.onSaved(await api.createToken({ name, restricted, sessions: restricted ? picked : [], expires_at: expires }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form class="account-form" onSubmit={submit}>
+      <label>
+        Name
+        <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Home dashboard" autocomplete="off" {...NOT_A_LOGIN} />
+      </label>
+      <label>
+        Access
+        <select value={restricted ? "selected" : "all"} onChange={(e) => setRestricted((e.target as HTMLSelectElement).value === "selected")}>
+          <option value="selected">Selected agents only</option>
+          <option value="all">Everything a token can do</option>
+        </select>
+      </label>
+      <div class="muted" style="font-size:12px;margin:2px 0 6px">
+        {restricted
+          ? "Their conversations and files, messages to them, answers to their questions, stop and start. Nothing else, and no other agent."
+          : "Create, change and delete agents, chats and routines, as you do in this app. Agents work with your accounts, so keep this token as safe as your password."}
+      </div>
+      {restricted &&
+        (props.sessions.length === 0 ? (
+          <div class="muted" style="font-size:13px">
+            No agents yet.
+          </div>
+        ) : (
+          <div class="member-picks">
+            {props.sessions.map((s) => (
+              <label class="member-pick">
+                <input type="checkbox" checked={picked.includes(s.id)} onChange={(e) => toggle(s.id, (e.target as HTMLInputElement).checked)} />
+                <span>
+                  {s.name} <span class="muted">· {s.agent}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        ))}
+      <label>
+        Expires
+        <select value={days} onChange={(e) => setDays((e.target as HTMLSelectElement).value)}>
+          {TOKEN_LIFETIMES.map((l) => (
+            <option value={l.days}>{l.label}</option>
+          ))}
+        </select>
+      </label>
+      {error && <div class="error">{error}</div>}
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" disabled={busy || (restricted && picked.length === 0)}>
+          {busy ? "Adding…" : "Add"}
         </button>
         <button type="button" class="btn" onClick={props.onCancel}>
           Cancel

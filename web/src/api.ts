@@ -322,6 +322,28 @@ export interface Profile {
   defaults: Record<string, string>;
 }
 
+/** A personal API token: what a program sends as `Authorization: Bearer` instead of logging in. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  /** Restricted tokens reach only `sessions`: their conversations, messages to them, start and stop. */
+  restricted: boolean;
+  sessions: string[];
+  created_at: string;
+  last_used_at: string | null;
+  /** null = never. */
+  expires_at: string | null;
+  /** The token itself: only in the answer that creates it, never again. */
+  token?: string;
+}
+
+export interface ApiTokenInput {
+  name: string;
+  restricted: boolean;
+  sessions: string[];
+  expires_at?: string;
+}
+
 export interface GitHubRepo {
   full_name: string;
   clone_url: string;
@@ -434,6 +456,9 @@ export const api = {
   createSkill: (s: SkillInput) => request<Skill>("POST", "/me/skills", s),
   updateSkill: (id: string, s: SkillInput) => request<Skill>("PUT", `/me/skills/${id}`, s),
   deleteSkill: (id: string) => request<{ ok: boolean }>("DELETE", `/me/skills/${id}`),
+  tokens: () => request<{ tokens: ApiToken[] }>("GET", "/me/tokens"),
+  createToken: (t: ApiTokenInput) => request<ApiToken>("POST", "/me/tokens", t),
+  deleteToken: (id: string) => request<{ ok: boolean }>("DELETE", `/me/tokens/${id}`),
   profile: () => request<Profile>("GET", "/me/profile"),
   putProfile: (p: Profile) => request<Profile>("PUT", "/me/profile", p),
   githubRepos: (refresh = false) =>

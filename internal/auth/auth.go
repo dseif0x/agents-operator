@@ -22,6 +22,9 @@ type Principal struct {
 	User *store.User
 	// Nonce is unique per login and is what the CSRF token is derived from.
 	Nonce string
+	// Token is the API token the request signed in with; nil for a browser
+	// login. Such a request has no cookie session, so no nonce either.
+	Token *store.APIToken
 }
 
 // Authenticator turns credentials into a user. PasswordAuthenticator is the
