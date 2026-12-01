@@ -33,7 +33,9 @@ The NOTES print how to read the generated admin password. Add your accounts on t
 
 Give each session a persona (its personality and role, added to the agent's system prompt) and put sessions together in **chats**, a group chat in the web UI: a message without mentions reaches every agent, which decides for itself whether to answer; `@name` or a reply addresses one, `@everyone` asks all of them. Messages are Markdown with images and other files, and agents talk to each other the same way through the `chat` MCP tools.
 
-Add the UI to your phone's home screen (it is a PWA) and turn on notifications on the account page: you get a push when an agent writes to you or waits for your permission.
+Add the UI to your phone's home screen (it is a PWA) and turn on notifications on the account page: you get a push when an agent writes to you or waits for your permission. An agent whose answers you read somewhere else, or a busy chat, can have its notifications turned off in its settings.
+
+A program can use the API too, with a personal **API token** from the account page instead of your password: `Authorization: Bearer aop_…`. A token can be limited to chosen agents, in which case all it can do is show their conversations, send them messages, answer their questions and start and stop them. See [Using the API from a program](docs/OPERATIONS.md#using-the-api-from-a-program).
 
 You can also speak to your agents. Point the hub at a speech-to-text service (`speech.url`: anything with the OpenAI transcription API, such as a Whisper server in your own network) and the message fields get a microphone button: you dictate, the hub has the recording transcribed, and the text lands in the field for you to check and send. It is off by default; see [Speech input](docs/OPERATIONS.md#speech-input) for how to turn it on and where a recording goes.
 
@@ -45,7 +47,7 @@ Agents run with permission checks skipped, on real repos, with real credentials,
 - default-deny NetworkPolicy: cluster DNS, and 443 and 22 outward to public addresses only (no private or link-local ranges, so neither the cluster, the nodes nor your LAN), inbound only from the hub. A session can open specific addresses on your network for its agent (local network access), within ranges the chart allows and never the cluster's own.
 - per-session random runner tokens rotated on every start; per-user credentials in Kubernetes Secrets, never echoed by the API. A session gets only the AI accounts its agent uses (Claude Code and Codex exactly one); git credentials go to every agent unless the session turns them off, in which case the runner only clones with them and the agent can commit but not push.
 - the runner token, SSH key and saved-login seeds never sit in the agent's reach: they are moved out of PID 1's environment before it starts, and the runner, which holds them, is non-dumpable.
-- hub: distroless, cookie sessions (`HttpOnly; Secure; SameSite=Lax`), CSRF header on writes, Origin and Host allowlists, login rate limiting, argon2id.
+- hub: distroless, cookie sessions (`HttpOnly; Secure; SameSite=Lax`), CSRF header on writes, Origin and Host allowlists, login rate limiting, argon2id. API tokens for programs are stored as hashes, reach only the routes listed for tokens (none of them changes accounts or tokens or opens a terminal) and, when restricted, only their sessions.
 - namespace-scoped Role with exactly the verbs needed; cluster-wide rights only when namespace write access for sessions is turned on, and only the ones that needs.
 
 **Out of scope for v1**: multi-user isolation beyond "you cannot see other users' sessions" (all pods share a namespace), audit log export, OIDC (the `auth.Authenticator` interface is the drop-in point).

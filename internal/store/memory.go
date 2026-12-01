@@ -24,6 +24,7 @@ type Memory struct {
 	mems        *memMemoryData
 	skills      *memSkillData
 	push        *memPushData
+	tokens      *memTokenData
 	events      map[string][]*Event
 	usage       map[string]map[string]int
 	nextEvent   int64
@@ -42,6 +43,7 @@ func NewMemory() *Memory {
 		mems:        &memMemoryData{},
 		skills:      &memSkillData{},
 		push:        &memPushData{subs: map[string]*PushSubscription{}, settings: map[string]string{}},
+		tokens:      &memTokenData{},
 		events:      map[string][]*Event{},
 		usage:       map[string]map[string]int{},
 	}
@@ -247,6 +249,7 @@ func (r memSessions) Update(_ context.Context, s *Session) (*Session, error) {
 	normaliseK8s(cur)
 	cur.Resources, cur.NodeSelector, cur.Tolerations, cur.Env, cur.Autonomous = s.Resources, s.NodeSelector, s.Tolerations, s.Env, s.Autonomous
 	cur.NoGitCredentials = s.NoGitCredentials
+	cur.NoNotifications = s.NoNotifications
 	cur.ContextCompression = s.ContextCompression
 	cur.Egress = append([]string{}, s.Egress...)
 	cur.Persona, cur.AgentDefinition = s.Persona, s.AgentDefinition
@@ -312,6 +315,7 @@ func (r memSessions) Delete(_ context.Context, id string) error {
 	defer r.m.mu.Unlock()
 	delete(r.m.sessions, id)
 	delete(r.m.events, id)
+	r.m.tokens.forgetSession(id)
 	return nil
 }
 

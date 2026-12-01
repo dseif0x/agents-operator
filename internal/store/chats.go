@@ -16,6 +16,9 @@ type Chat struct {
 	Muted     bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// NoNotifications keeps the hub from sending push notifications about
+	// what agents write in the chat; the chat itself goes on as before.
+	NoNotifications bool
 }
 
 // ChatMember is a session in a chat.
@@ -86,7 +89,7 @@ type Chats interface {
 	Create(ctx context.Context, c *Chat) error
 	Get(ctx context.Context, id string) (*Chat, error)
 	List(ctx context.Context, ownerID string) ([]*Chat, error)
-	// Update replaces name, description and muted.
+	// Update replaces name, description, muted and notifications.
 	Update(ctx context.Context, c *Chat) error
 	Delete(ctx context.Context, id string) error
 

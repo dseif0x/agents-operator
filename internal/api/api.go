@@ -3,6 +3,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +40,10 @@ type Server struct {
 	Push    *push.Service
 	Metrics http.Handler
 	Log     *slog.Logger
+
+	// keepalive is how often the event stream pings; 0 is 25 s. Tests
+	// shorten it.
+	keepalive time.Duration
 }
 
 type ctxKey int
@@ -102,7 +108,8 @@ func (s *Server) Handler() http.Handler {
 	s.pushRoutes(authed)
 	s.routesSkills(authed)
 	s.speechRoutes(authed)
-	mux.Handle("/api/v1/", s.requireAuth(s.requireCSRF(authed)))
+	s.apiTokenRoutes(authed)
+	mux.Handle("/api/v1/", s.requireAuth(s.requireCSRF(s.tokenGate(authed))))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeErr(w, http.StatusNotFound, "no such route") })
 
 	if s.UI != nil {
@@ -203,10 +210,20 @@ func (s *Server) logging(next http.Handler) http.Handler {
 
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, err := s.Cookies.Read(r)
-		if err != nil {
-			writeErr(w, http.StatusUnauthorized, "not logged in")
-			return
+		var p *auth.Principal
+		if token, ok := auth.BearerToken(r); ok {
+			// A request that presents a token is that token's alone: a bad
+			// one is refused even when a valid cookie comes with it. The
+			// CSRF check is skipped for exactly these requests.
+			if p = s.tokenLogin(w, r, token); p == nil {
+				return
+			}
+		} else {
+			var err error
+			if p, err = s.Cookies.Read(r); err != nil {
+				writeErr(w, http.StatusUnauthorized, "not logged in")
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
 	})
@@ -217,7 +234,9 @@ func (s *Server) requireCSRF(next http.Handler) http.Handler {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
-			if !s.Cookies.CheckCSRF(r, principal(r)) {
+			// A token is sent by the program that holds it, never by a
+			// browser on its own as a cookie is: nothing to forge.
+			if p := principal(r); p.Token == nil && !s.Cookies.CheckCSRF(r, p) {
 				writeErr(w, http.StatusForbidden, "missing or invalid CSRF token")
 				return
 			}
@@ -281,7 +300,9 @@ type userJSON struct {
 
 type meJSON struct {
 	User userJSON `json:"user"`
-	CSRF string   `json:"csrf"`
+	CSRF string   `json:"csrf,omitempty"`
+	// Token is the API token the request signed in with (no CSRF token then).
+	Token *tokenJSON `json:"token,omitempty"`
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -320,6 +341,11 @@ func (s *Server) logout(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
+	if p.Token != nil {
+		t := tokenView(p.Token)
+		writeJSON(w, http.StatusOK, meJSON{User: userJSON{p.User.ID, p.User.Username}, Token: &t})
+		return
+	}
 	writeJSON(w, http.StatusOK, meJSON{User: userJSON{p.User.ID, p.User.Username}, CSRF: s.Cookies.CSRFToken(p)})
 }
 
@@ -334,7 +360,15 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]session.View, 0, len(list))
 	for _, sess := range list {
-		views = append(views, s.Sessions.View(sess))
+		if restricted(r) && !slices.Contains(p.Token.Sessions, sess.ID) {
+			continue
+		}
+		views = append(views, s.sessionView(r, sess))
+	}
+	if restricted(r) {
+		// Its sessions, and nothing about the hub's setup.
+		writeJSON(w, http.StatusOK, map[string]any{"sessions": views})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": views, "agents": runner.Agents, "defaults": s.Sessions.Defaults})
 }
@@ -361,7 +395,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 		s.mapErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Sessions.View(sess))
+	writeJSON(w, http.StatusOK, s.sessionView(r, sess))
 }
 
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
@@ -397,7 +431,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		s.mapErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, s.Sessions.View(sess))
+	writeJSON(w, http.StatusAccepted, s.sessionView(r, sess))
 }
 
 func (s *Server) restartSession(w http.ResponseWriter, r *http.Request) {
@@ -416,7 +450,7 @@ func (s *Server) stopSession(w http.ResponseWriter, r *http.Request) {
 		s.mapErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, s.Sessions.View(sess))
+	writeJSON(w, http.StatusAccepted, s.sessionView(r, sess))
 }
 
 func (s *Server) restartAgent(w http.ResponseWriter, r *http.Request) {
@@ -534,18 +568,32 @@ func (s *Server) sessionEvents(w http.ResponseWriter, r *http.Request) {
 
 	ch, cancel := s.Sessions.Broker.Subscribe(p.User.ID)
 	defer cancel()
-	keepalive := time.NewTicker(25 * time.Second)
+	keepalive := time.NewTicker(cmp.Or(s.keepalive, 25*time.Second))
 	defer keepalive.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-keepalive.C:
+			// A token is checked again here: a stream opened with one ends
+			// once the token is revoked or expires, not when the client
+			// happens to reconnect.
+			if p.Token != nil {
+				if _, err := s.tokenPrincipal(r.Context(), p.Token.Hash); err != nil {
+					return
+				}
+			}
 			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
 				return
 			}
 			_ = rc.Flush()
 		case ev := <-ch:
+			if p.Token != nil && p.Token.Restricted {
+				var ok bool
+				if ev, ok = tokenEvent(p.Token, ev); !ok {
+					continue
+				}
+			}
 			b, err := json.Marshal(ev)
 			if err != nil {
 				continue

@@ -226,6 +226,57 @@ What to know:
 - **Network.** The chart does not restrict the hub's own egress, so nothing has to be opened there. If your cluster does (a default-deny policy in the hub's namespace), allow the hub pod to reach the service's address and port. Session pods need no access to it, and the chart's session NetworkPolicy is unchanged. The browser never talks to the service.
 - **Failures** show under the message field: the microphone is blocked or missing, the service cannot be reached, did not answer in time, or answered with an error status (the hub passes on the status, not the service's message).
 
+## Using the API from a program
+
+The web UI is a client of the REST API under `/api/v1`, and a program can be one as well. It signs in with a personal API token instead of the browser login: on the account page, **API tokens → Add token**, pick what it is for and copy the token when it is shown. That is the only time: the hub keeps a hash. The program sends it as a bearer token; it needs neither a cookie nor the CSRF header.
+
+```sh
+HUB=https://agents-operator.example.com
+TOKEN=aop_...   # from the account page
+ID=...          # a session id, from the list
+
+# the sessions the token reaches
+curl -sS -H "Authorization: Bearer $TOKEN" "$HUB/api/v1/sessions"
+
+# send the agent a message (a stopped session has to be started first)
+curl -sS -H "Authorization: Bearer $TOKEN" -X POST "$HUB/api/v1/sessions/$ID/start"
+curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"text":"What changed in the repository since yesterday?"}' "$HUB/api/v1/sessions/$ID/inputs"
+
+# read the conversation, newest items last
+curl -sS -H "Authorization: Bearer $TOKEN" "$HUB/api/v1/sessions/$ID/items?limit=50"
+
+# follow it live: server-sent events named session, item and deleted
+curl -sSN -H "Authorization: Bearer $TOKEN" "$HUB/api/v1/sessions/events"
+```
+
+There are two kinds of token.
+
+**For selected agents.** The token reaches only the sessions picked for it, and only these routes (all under `/api/v1`):
+
+| Route | What it does |
+| --- | --- |
+| `GET /auth/me` | the user and the token (name, sessions, expiry) |
+| `GET /sessions`, `GET /sessions/{id}` | its sessions; `env` is always empty and the list has no `defaults` |
+| `GET /sessions/events` | the event stream, with the `session`, `item` and `deleted` events of its sessions only |
+| `GET /sessions/{id}/items`, `GET /sessions/{id}/files/{file}` | the conversation (`?before=`, `?limit=`, `?turn=`) and the files in it |
+| `POST /sessions/{id}/inputs` | a message to the agent: JSON `{"text": …}`, or multipart with `text` and `files` |
+| `PATCH`, `DELETE /sessions/{id}/inputs/{input}`, `POST /sessions/{id}/inputs/{input}/now` | change or withdraw a message the agent has not taken yet, or hand it over right away |
+| `POST /sessions/{id}/interrupt` | stop the running turn |
+| `POST /sessions/{id}/requests/{request}` | answer a permission request or a question: `{"option": …}` or `{"answers": {…}}` |
+| `POST /sessions/{id}/start`, `POST /sessions/{id}/stop` | start and stop the session |
+
+Any other session answers 404, any other route 403. When a session is deleted the token loses it; it never gains one.
+
+**For everything a token can do.** The token is you for sessions, chats and routines: it creates, changes and deletes them. Three things stay with the browser login for every token: the tokens themselves; changing accounts, the profile and the skill library (it can read them, to pick an account for a new session); and the terminal. It cannot read your stored keys through the API, but the agents it creates and instructs work with them, so keep such a token as safe as your password and prefer the first kind where it is enough.
+
+Things to know:
+
+- The `Host` of the request must be the hub's public host or in `allowedHosts`, as for a browser (`421 host not allowed`). A program inside the cluster that talks to the Service directly sends `-H 'Host: agents-operator.example.com'` or gets its name added to `allowedHosts`.
+- A request with a token is that token's alone: an invalid one is `401`, whatever cookie comes with it. After 10 failed tokens from one address, token requests from that address get `429` for 15 minutes; the login page is not affected.
+- A token can have an expiry. An expired or revoked token is `401`, and an event stream opened with it ends within half a minute. The account page shows when each token was last used.
+- New routes are closed to tokens until they are listed in `tokenRoutes` (`internal/api/tokens.go`).
+
 ## Security checklist
 
 - Session pods: non-root 1000, read-only root, no capabilities, seccomp RuntimeDefault, no SA token unless the session opted into Kubernetes access (above), no host namespaces or paths. Not configurable, with one exception: a `tmp-sticky` init container runs `chmod 1777 /tmp` as root (read-only root, every capability dropped, no privilege escalation) so the `/tmp` emptyDir gets the sticky bit Claude Code demands for its socket directory; without it the CLI warns on every start that cross-session messaging is off. Namespaces enforcing the "restricted" Pod Security Standard reject a root init container; set `runner.tmpInit=false` there and live with the warning.
@@ -233,7 +284,8 @@ What to know:
 - `runner.networkPolicy.enabled=true` (default): session pods reach the cluster DNS (`dnsTo`), and 443 and 22 anywhere except `blockedCIDRs` (every private, CGNAT and link-local IPv4 range by default: the cluster, the nodes and your LAN), plus `egressCIDRs`. Only the hub reaches them, on 7681. They cannot reach each other, the API server, the nodes or other machines on your network. A git server or LLM proxy on a private address goes into `egressCIDRs`; with NodeLocal DNSCache add its address to `dnsTo`. Verify from inside a pod: `curl -m3 https://kubernetes.default` and `curl -m3 https://<a LAN host>` must fail, `git ls-remote git@github.com:x/y` and `curl https://api.anthropic.com` must succeed.
 - Local network access per session: a session may list addresses on your network (IP or CIDR, optionally `:port`) that its agent may reach; the hub opens them with a NetworkPolicy of the session's own. They must lie inside `runner.networkPolicy.sessionEgress.allowedCIDRs` (the private and CGNAT ranges by default; `[]` turns the option off) and clear of `deniedCIDRs` (k3s's pod and service ranges by default: set your CNI's, so no session can open the cluster to itself). Node addresses on the LAN are not denied by default; add them to `deniedCIDRs` if sessions must never reach the nodes. If you turn `runner.networkPolicy.enabled` off later, delete the per-session policies too (`kubectl delete networkpolicy -l agents-operator.io/session`): without the chart's policy each one would restrict its pod to its own list.
 - Credentials in a session: only the AI accounts its agent uses (one for Claude Code and Codex), plus the git accounts. The runner token, SSH keys and login seeds are runner-only: `agent-runner init` keeps them out of PID 1's environment and the runner is non-dumpable. Check from a session: `tr '\0' '\n' < /proc/1/environ | grep RUNNER_TOKEN` finds nothing, `cat /proc/$PPID/environ` (the runner) is denied.
-- Hub: distroless, non-root, read-only root. Cookies `HttpOnly; Secure; SameSite=Lax`, rotated on login. CSRF header on every non-GET API call. WebSocket `Origin` checked against the public host. Host header allowlist (`allowedHosts` + the public host). Login lockout after 10 failures per IP for 15 minutes. argon2id passwords.
+- Hub: distroless, non-root, read-only root. Cookies `HttpOnly; Secure; SameSite=Lax`, rotated on login. CSRF header on every non-GET API call with a cookie. WebSocket `Origin` checked against the public host. Host header allowlist (`allowedHosts` + the public host). Login lockout after 10 failures per IP for 15 minutes. argon2id passwords.
+- API tokens: 32 random bytes, stored as SHA-256, shown once. Made and revoked in the browser only. Open to them is a fixed list of routes (no account changes, no terminal), for a restricted token only its sessions; failed tokens lock an address out of token requests the way failed logins lock it out of the login. Revoke the ones the account page shows as never or long ago used.
 - Runner tokens: 32 random bytes per session, rotated on every start, never logged.
 - Speech input (off by default): recordings pass through the hub's memory to the service at `speech.url` and are neither stored nor logged; the service's key comes from a Secret and stays in the hub. With a hosted service, what you dictate leaves your network.
 - The Role is namespace-scoped with exactly: pods (get, list, watch, create, delete), pods/log (get), persistentvolumeclaims (get, list, watch, create, delete), secrets (get, list, watch, create, update, delete), events (create), and with the session NetworkPolicy (the default) networkpolicies (get, list, create, update, delete) for sessions' local network access. Only `runner.serviceAccount.namespaceWrite` (serviceaccounts here, rolebindings anywhere, `bind` on the two ClusterRoles) and `runner.sandbox.enabled` (sandbox namespaces, rolebindings, `bind` on the two sandbox roles; see [Sandbox clusters](#sandbox-clusters)) add anything beyond that. Check with `kubectl auth can-i --list --as=system:serviceaccount:<ns>:<release>-agents-operator`.
@@ -254,6 +306,8 @@ What to know:
 | session `failed` | the drawer's *logs* tab (proxied `kubectl logs`); the pod is kept until the next start or delete |
 | terminal shows "runner unreachable" | the pod IP changed or the NetworkPolicy blocks the hub; check `kubectl -n agents-operator get pod -o wide` and the hub logs |
 | login says too many failed logins | 15 minute lockout per source IP; the ingress must forward `X-Forwarded-For` |
+| a program gets `401 invalid API token` | the token was revoked or has expired (account page), or the header is not `Authorization: Bearer aop_…` |
+| a program gets `403` with a token | the route is not open to API tokens, or not to one restricted to sessions; see [Using the API from a program](#using-the-api-from-a-program) |
 | `421 host not allowed` | add the host to `allowedHosts` or fix `publicUrl` |
 | no microphone button in the message field | `speech.url` is not set, the page is not served over https, or the browser has no `MediaRecorder` |
 | "the speech service cannot be reached" or "answered 4xx/5xx" | from the hub pod: the address in `speech.url`, a NetworkPolicy in the hub's namespace, the key in `speech.existingSecret`, the model name; the hub log has the status |

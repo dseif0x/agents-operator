@@ -44,6 +44,8 @@ export interface Session {
   autonomous: boolean;
   /** Whether the agent gets the owner's SSH key and HTTPS/GitHub tokens; without them the runner only clones with them. */
   git_credentials: boolean;
+  /** Whether the hub sends push notifications about the session (a finished turn, a question, an error). */
+  notifications: boolean;
   /** OpenCode only: billion-context compresses the context instead of OpenCode's compaction. */
   context_compression: boolean;
   /** Local network destinations the agent may reach: `192.168.1.10`, `192.168.1.0/24`, `192.168.1.10:8080`. */
@@ -339,6 +341,28 @@ export interface Profile {
   defaults: Record<string, string>;
 }
 
+/** A personal API token: what a program sends as `Authorization: Bearer` instead of logging in. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  /** Restricted tokens reach only `sessions`: their conversations, messages to them, start and stop. */
+  restricted: boolean;
+  sessions: string[];
+  created_at: string;
+  last_used_at: string | null;
+  /** null = never. */
+  expires_at: string | null;
+  /** The token itself: only in the answer that creates it, never again. */
+  token?: string;
+}
+
+export interface ApiTokenInput {
+  name: string;
+  restricted: boolean;
+  sessions: string[];
+  expires_at?: string;
+}
+
 export interface GitHubRepo {
   full_name: string;
   clone_url: string;
@@ -365,6 +389,7 @@ export interface CreateSessionRequest {
   env?: Record<string, string>;
   autonomous?: boolean;
   git_credentials?: boolean;
+  notifications?: boolean;
   context_compression?: boolean;
   interface?: "conversation" | "terminal";
   egress?: string[];
@@ -458,6 +483,9 @@ export const api = {
   createSkill: (s: SkillInput) => request<Skill>("POST", "/me/skills", s),
   updateSkill: (id: string, s: SkillInput) => request<Skill>("PUT", `/me/skills/${id}`, s),
   deleteSkill: (id: string) => request<{ ok: boolean }>("DELETE", `/me/skills/${id}`),
+  tokens: () => request<{ tokens: ApiToken[] }>("GET", "/me/tokens"),
+  createToken: (t: ApiTokenInput) => request<ApiToken>("POST", "/me/tokens", t),
+  deleteToken: (id: string) => request<{ ok: boolean }>("DELETE", `/me/tokens/${id}`),
   profile: () => request<Profile>("GET", "/me/profile"),
   putProfile: (p: Profile) => request<Profile>("PUT", "/me/profile", p),
   githubRepos: (refresh = false) =>
@@ -482,7 +510,8 @@ export const api = {
   chats: () => request<{ chats: Chat[] }>("GET", "/chats"),
   chat: (id: string) => request<Chat>("GET", `/chats/${id}`),
   createChat: (name: string, members: string[], description = "") => request<Chat>("POST", "/chats", { name, members, description }),
-  updateChat: (id: string, patch: { name?: string; description?: string; muted?: boolean }) => request<Chat>("PATCH", `/chats/${id}`, patch),
+  updateChat: (id: string, patch: { name?: string; description?: string; muted?: boolean; notifications?: boolean }) =>
+    request<Chat>("PATCH", `/chats/${id}`, patch),
   deleteChat: (id: string) => request<{ ok: boolean }>("DELETE", `/chats/${id}`),
   addChatMember: (id: string, sessionId: string) => request<Chat>("POST", `/chats/${id}/members`, { session_id: sessionId }),
   removeChatMember: (id: string, sessionId: string) => request<Chat>("DELETE", `/chats/${id}/members/${sessionId}`),
@@ -597,6 +626,8 @@ export interface Chat {
   name: string;
   description: string;
   muted: boolean;
+  /** Whether the hub sends push notifications about what agents write in the chat. */
+  notifications: boolean;
   members: ChatMember[];
   last_message?: ChatMessage;
   unread: number;

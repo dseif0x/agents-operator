@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,5 +127,44 @@ func TestClientIP(t *testing.T) {
 	r.Header.Set("X-Forwarded-For", "1.1.1.1, 2.2.2.2")
 	if ClientIP(r) != "2.2.2.2" {
 		t.Fatal(ClientIP(r))
+	}
+}
+
+func TestAPIToken(t *testing.T) {
+	token, hash, err := NewAPIToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The prefix and 32 random bytes in base64url.
+	if !strings.HasPrefix(token, TokenPrefix) || len(token) != len(TokenPrefix)+43 {
+		t.Fatalf("token = %q", token)
+	}
+	if hash != HashAPIToken(token) || len(hash) != 64 {
+		t.Fatalf("hash = %q", hash)
+	}
+	if other, _, _ := NewAPIToken(); other == token {
+		t.Fatal("two tokens are the same")
+	}
+
+	bearer := func(headers ...string) (string, bool) {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		for _, h := range headers {
+			r.Header.Add("Authorization", h)
+		}
+		return BearerToken(r)
+	}
+	for header, want := range map[string]string{"Bearer abc": "abc", "bearer abc": "abc", "BEARER  abc ": "abc", "Bearer": "", "Bearer ": ""} {
+		if got, ok := bearer(header); !ok || got != want {
+			t.Errorf("BearerToken(%q) = %q, %v", header, got, ok)
+		}
+	}
+	for _, header := range []string{"", "Basic abc", "Bearerabc", "abc"} {
+		if got, ok := bearer(header); ok {
+			t.Errorf("BearerToken(%q) = %q, taken for a bearer token", header, got)
+		}
+	}
+	// Only the first Authorization header counts, as everywhere in net/http.
+	if _, ok := bearer("Basic abc", "Bearer abc"); ok {
+		t.Error("a second Authorization header was read")
 	}
 }

@@ -224,6 +224,10 @@ type Session struct {
 	// and GitHub tokens) from the agent. The runner still clones with them
 	// on first boot; the agent can commit but not push or use the GitHub API.
 	NoGitCredentials bool
+	// NoNotifications keeps the hub from sending push notifications about
+	// the session (a finished turn, a question or permission request, an
+	// error). What the UI shows, "Needs you" included, is not affected.
+	NoNotifications bool
 	// ContextCompression has an OpenCode session compress its context with
 	// billion-context (a plugin baked into the runner image) instead of
 	// OpenCode's own compaction.
@@ -296,8 +300,8 @@ type Sessions interface {
 	ListAll(ctx context.Context) ([]*Session, error)
 	// Update replaces the editable settings (name, repos, image tag,
 	// runtime class, service account, resources, node selector,
-	// tolerations, env, autonomous, git credentials) and returns the
-	// updated row.
+	// tolerations, env, autonomous, git credentials, notifications) and
+	// returns the updated row.
 	Update(ctx context.Context, s *Session) (*Session, error)
 	// SetState updates state and reason. It returns the updated row.
 	SetState(ctx context.Context, id, state, reason string) (*Session, error)
@@ -389,6 +393,7 @@ type Store interface {
 	Memories() Memories
 	Skills() Skills
 	Push() PushSubscriptions
+	Tokens() APITokens
 	Settings() Settings
 	Events() Events
 	RepoUsage() RepoUsage
