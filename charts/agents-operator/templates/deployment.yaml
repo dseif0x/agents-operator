@@ -167,6 +167,25 @@ spec:
                   name: {{ include "agents-operator.authSecretName" . }}
                   key: adminPassword
                   optional: true
+            {{- with .Values.speech }}
+            {{- if .url }}
+            - name: AGENTS_OPERATOR_SPEECH_URL
+              value: {{ .url | quote }}
+            - name: AGENTS_OPERATOR_SPEECH_MODEL
+              value: {{ .model | quote }}
+            - name: AGENTS_OPERATOR_SPEECH_LANGUAGE
+              value: {{ .language | quote }}
+            - name: AGENTS_OPERATOR_SPEECH_TIMEOUT
+              value: {{ .timeout | quote }}
+            {{- if .existingSecret }}
+            - name: AGENTS_OPERATOR_SPEECH_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ .existingSecretKey }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.postgresql.enabled }}
             - name: AGENTS_OPERATOR_DB_PASSWORD
               valueFrom:

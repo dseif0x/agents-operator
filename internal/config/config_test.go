@@ -186,3 +186,60 @@ func TestLoadSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLoadSpeech(t *testing.T) {
+	base := map[string]string{
+		"AGENTS_OPERATOR_DATABASE_URL":  "postgres://x",
+		"AGENTS_OPERATOR_PUBLIC_URL":    "https://agents-operator.example.com",
+		"AGENTS_OPERATOR_COOKIE_SECRET": strings.Repeat("ab", 32),
+	}
+	with := func(extra map[string]string) lookup {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return env(m)
+	}
+	// Off unless a URL is set; the other settings alone turn nothing on.
+	c, err := load(with(map[string]string{"AGENTS_OPERATOR_SPEECH_MODEL": "x", "AGENTS_OPERATOR_SPEECH_API_KEY": "k"}))
+	if err != nil || c.Speech.Enabled() {
+		t.Fatalf("speech without a URL: %+v, %v", c, err)
+	}
+	c, err = load(with(map[string]string{"AGENTS_OPERATOR_SPEECH_URL": "http://whisper.ai.svc:8000/v1/"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Speech; !s.Enabled() || s.URL != "http://whisper.ai.svc:8000/v1" || s.Model != "whisper-1" || s.Language != "" || s.APIKey != "" || s.Timeout != time.Minute {
+		t.Errorf("defaults = %+v", s)
+	}
+	c, err = load(with(map[string]string{
+		"AGENTS_OPERATOR_SPEECH_URL":      "https://api.openai.com/v1",
+		"AGENTS_OPERATOR_SPEECH_API_KEY":  "sk-x",
+		"AGENTS_OPERATOR_SPEECH_MODEL":    "gpt-4o-mini-transcribe",
+		"AGENTS_OPERATOR_SPEECH_LANGUAGE": "de",
+		"AGENTS_OPERATOR_SPEECH_TIMEOUT":  "90s",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Speech; s.URL != "https://api.openai.com/v1" || s.APIKey != "sk-x" || s.Model != "gpt-4o-mini-transcribe" || s.Language != "de" || s.Timeout != 90*time.Second {
+		t.Errorf("speech = %+v", s)
+	}
+	for name, bad := range map[string]map[string]string{
+		"a URL without a scheme":  {"AGENTS_OPERATOR_SPEECH_URL": "whisper:8000/v1"},
+		"a URL with credentials":  {"AGENTS_OPERATOR_SPEECH_URL": "https://user:key@stt.example.com/v1"},
+		"a URL with a query":      {"AGENTS_OPERATOR_SPEECH_URL": "https://stt.example.com/v1?key=abc"},
+		"another scheme":          {"AGENTS_OPERATOR_SPEECH_URL": "file:///etc/passwd"},
+		"a language that is none": {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_LANGUAGE": "german, please"},
+		"a timeout that is none":  {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "soon"},
+		"a timeout of nothing":    {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "0s"},
+		"a timeout in the past":   {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "-5s"},
+	} {
+		if _, err := load(with(bad)); err == nil || !strings.Contains(err.Error(), "SPEECH_") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

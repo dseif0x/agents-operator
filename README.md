@@ -37,6 +37,8 @@ Add the UI to your phone's home screen (it is a PWA) and turn on notifications o
 
 A program can use the API too, with a personal **API token** from the account page instead of your password: `Authorization: Bearer aop_…`. A token can be limited to chosen agents, in which case all it can do is show their conversations, send them messages, answer their questions and start and stop them. See [Using the API from a program](docs/OPERATIONS.md#using-the-api-from-a-program).
 
+You can also speak to your agents. Point the hub at a speech-to-text service (`speech.url`: anything with the OpenAI transcription API, such as a Whisper server in your own network) and the message fields get a microphone button: you dictate, the hub has the recording transcribed, and the text lands in the field for you to check and send. It is off by default; see [Speech input](docs/OPERATIONS.md#speech-input) for how to turn it on and where a recording goes.
+
 ## Security model
 
 Agents run with permission checks skipped, on real repos, with real credentials, so the pod boundary is the only boundary:

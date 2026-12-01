@@ -44,15 +44,16 @@ func main() {
 	runnerBin := flag.String("runner", "agent-runner", "the agent-runner binary")
 	envFile := flag.String("env-file", "", "KEY=VALUE lines every runner gets")
 	dataDir := flag.String("data", "", "where runners keep their homes and workspaces (default: a temp dir)")
+	speechURL := flag.String("speech-url", "", "base URL of an OpenAI-compatible speech-to-text API for the microphone button, such as http://127.0.0.1:8000/v1 (default: off)")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if err := run(*listen, *runnerBin, *envFile, *dataDir, log); err != nil {
+	if err := run(*listen, *runnerBin, *envFile, *dataDir, *speechURL, log); err != nil {
 		log.Error("devhub", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(listen, runnerBin, envFile, dataDir string, log *slog.Logger) error {
+func run(listen, runnerBin, envFile, dataDir, speechURL string, log *slog.Logger) error {
 	ctx := context.Background()
 	if dataDir == "" {
 		d, err := os.MkdirTemp("", "devhub-")
@@ -74,7 +75,7 @@ func run(listen, runnerBin, envFile, dataDir string, log *slog.Logger) error {
 	proxy := &term.Proxy{Resolver: pods, OriginPatterns: []string{listen, "localhost:*", "127.0.0.1:*"}, Log: log}
 	svc := &session.Service{
 		Store: st, Term: proxy, Broker: session.NewBroker(), GitHub: &github.Client{}, Log: log,
-		Defaults: session.Defaults{PVCSize: "1Gi", Autonomous: true},
+		Defaults: session.Defaults{PVCSize: "1Gi", Autonomous: true, Speech: speechURL != ""},
 	}
 	pods.svc = svc
 	svc.Orch = pods
@@ -84,7 +85,10 @@ func run(listen, runnerBin, envFile, dataDir string, log *slog.Logger) error {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret)
 	srv := &api.Server{
-		Cfg: &config.Config{AllowedHosts: []string{listen, "localhost", "127.0.0.1"}}, Store: st, Sessions: svc,
+		Cfg: &config.Config{
+			AllowedHosts: []string{listen, "localhost", "127.0.0.1"},
+			Speech:       config.Speech{URL: strings.TrimRight(speechURL, "/"), Model: "whisper-1", Timeout: time.Minute},
+		}, Store: st, Sessions: svc,
 		Auth:    auth.PasswordAuthenticator{Users: st.Users()},
 		Cookies: auth.NewSessions(secret, false, st.Users()),
 		Limiter: auth.NewRateLimiter(100, time.Minute),

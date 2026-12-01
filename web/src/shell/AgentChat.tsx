@@ -12,6 +12,7 @@ import { agentLabel, agentStatus, longTime, shortTime } from "./format";
 import { RoutineList } from "./Routines";
 import { loadDraft, saveDraft } from "../drafts";
 import { followMediaLoads } from "../followMedia";
+import { insertText, placeCaret, SpeechButton, SpeechStatus, useSpeech } from "../speech";
 
 type Block =
   | { type: "user"; item: ConvItem }
@@ -716,13 +717,20 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
     return () => window.removeEventListener("keydown", onKey);
   }, [foreground, session.id]);
 
+  // What was dictated goes into the field at the cursor; sending stays with the owner.
+  const speech = useSpeech((spoken) => {
+    const next = insertText(ta.current, text, spoken);
+    setText(next.value);
+    placeCaret(() => ta.current, next.caret);
+  });
+
   const touch = matchMedia("(pointer: coarse)").matches;
   const empty = !text.trim() && files.length === 0;
 
   return (
     <div class="cv-bottom">
       <div class="cv-bottom-inner">
-        {err && <div class="cv-error" style={{ marginBottom: 8 }}>{err}</div>}
+        {(err || speech.error) && <div class="cv-error" style={{ marginBottom: 8 }}>{err || speech.error}</div>}
         {queued.length > 0 && (
           <div class="cv-queue">
             <div class="cv-queue-head">
@@ -776,8 +784,10 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
             })}
           </div>
         )}
-        <div class="cv-composer">
+        {/* Keyed: an error appearing above must not rebuild the field (Preact would reuse this div for it), or the cursor a dictation goes to is lost. */}
+        <div class="cv-composer" key="composer">
           <div style={{ flex: 1, minWidth: 0 }}>
+            <SpeechStatus speech={speech} />
             {files.length > 0 && (
               <div class="cv-attached">
                 {files.map((f, i) => (
@@ -826,6 +836,7 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
                   }
                 }}
               />
+              <SpeechButton speech={speech} class="cv-round" />
               {foreground && (
                 <button class="cv-round" title="Move the running command to the background (Ctrl+B)" onClick={toBackground}>
                   <Icon name="toBackground" size={16} />

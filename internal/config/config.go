@@ -179,7 +179,31 @@ type Config struct {
 	ShutdownDelay time.Duration
 	// HubPodLabels lets the reconciler find itself for NetworkPolicy docs;
 	// unused by code today, kept for the chart's sake.
+
+	// Speech configures speech input: the hub hands recordings from the UI
+	// to a speech-to-text service. Off unless Speech.URL is set.
+	Speech Speech
 }
+
+// Speech is the speech-to-text service behind the composer's microphone
+// button (chart values speech.*): anything that speaks the OpenAI
+// transcription API, a hosted service or a local Whisper server.
+type Speech struct {
+	// URL is the API's base URL; the hub posts to URL + "/audio/transcriptions".
+	URL string
+	// APIKey is sent as a bearer token; empty sends none.
+	APIKey string
+	// Model is the model name the service is asked for.
+	Model string
+	// Language is the language of the recordings (ISO 639-1, "de"); empty
+	// lets the service detect it.
+	Language string
+	// Timeout is how long the hub waits for the service.
+	Timeout time.Duration
+}
+
+// Enabled reports whether speech input is configured.
+func (s Speech) Enabled() bool { return s.URL != "" }
 
 // Sandbox is the "sandbox" access mode's configuration (chart values
 // runner.sandbox.*): every such session gets a namespace named
@@ -342,6 +366,16 @@ func load(get lookup) (*Config, error) {
 			Limits:   ResourceList{CPU: str("DEFAULT_CPU_LIMIT", "2"), Memory: str("DEFAULT_MEMORY_LIMIT", "4Gi")},
 		},
 	}
+	c.Speech = Speech{
+		URL:      strings.TrimRight(str("SPEECH_URL", ""), "/"),
+		APIKey:   str("SPEECH_API_KEY", ""),
+		Model:    str("SPEECH_MODEL", "whisper-1"),
+		Language: str("SPEECH_LANGUAGE", ""),
+		Timeout:  dur("SPEECH_TIMEOUT", time.Minute),
+	}
+	if err := c.Speech.validate(); err != nil {
+		errs = append(errs, err)
+	}
 	jsonInto("DEFAULT_RESOURCES", &c.DefaultResources)
 	jsonInto("MAX_RESOURCES", &c.MaxResources)
 	jsonInto("RUNNER_NODE_SELECTOR", &c.RunnerNodeSelector)
@@ -434,6 +468,24 @@ func splitAddr(addr string) (string, int, error) {
 		return "", 0, fmt.Errorf("bad port: %w", err)
 	}
 	return addr[:i], port, nil
+}
+
+var speechLanguageRE = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
+
+// validate checks the speech settings; all of them are optional.
+func (s Speech) validate() error {
+	if s.URL != "" {
+		if u, err := url.Parse(s.URL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("%sSPEECH_URL must be an absolute http(s) URL without credentials or a query, such as http://whisper:8000/v1", Prefix)
+		}
+	}
+	if s.Language != "" && !speechLanguageRE.MatchString(s.Language) {
+		return fmt.Errorf("%sSPEECH_LANGUAGE must be a language code such as de or en", Prefix)
+	}
+	if s.Timeout <= 0 {
+		return fmt.Errorf("%sSPEECH_TIMEOUT must be a positive duration", Prefix)
+	}
+	return nil
 }
 
 var (

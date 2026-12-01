@@ -242,3 +242,77 @@ tests:
           content:
             name: AGENTS_OPERATOR_SANDBOX_DOMAIN
             value: ""
+
+  - it: leaves speech input off by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_URL
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_API_KEY
+          any: true
+
+  - it: points the hub at a speech-to-text service without a key
+    set:
+      speech.url: http://whisper.ai.svc:8000/v1
+      speech.language: de
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_URL
+            value: http://whisper.ai.svc:8000/v1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_MODEL
+            value: whisper-1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_LANGUAGE
+            value: de
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_TIMEOUT
+            value: 60s
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_API_KEY
+          any: true
+
+  - it: takes the speech service's key from a secret, never from a value
+    set:
+      speech.url: https://api.openai.com/v1
+      speech.model: gpt-4o-mini-transcribe
+      speech.existingSecret: stt-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: stt-key
+                key: apiKey
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_MODEL
+            value: gpt-4o-mini-transcribe
+
+  - it: ignores a speech key without a service
+    set:
+      speech.existingSecret: stt-key
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_API_KEY
+          any: true

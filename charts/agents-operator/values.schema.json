@@ -139,6 +139,17 @@
         "existingSecretKey": { "type": "string" }
       }
     },
+    "speech": {
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "pattern": "^$|^https?://[^?#@]+$" },
+        "model": { "type": "string", "minLength": 1 },
+        "language": { "type": "string", "pattern": "^$|^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$" },
+        "timeout": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" },
+        "existingSecret": { "type": "string" },
+        "existingSecretKey": { "type": "string", "minLength": 1 }
+      }
+    },
     "metrics": {
       "type": "object",
       "properties": {

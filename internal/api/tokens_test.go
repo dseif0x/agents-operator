@@ -649,6 +649,7 @@ func TestTokenRoutes(t *testing.T) {
 		"POST /api/v1/routines/{id}/secret",
 		"GET /api/v1/push/key", "POST /api/v1/push/subscriptions", "DELETE /api/v1/push/subscriptions", "POST /api/v1/push/test",
 		"POST /api/v1/presence",
+		"POST /api/v1/speech/transcriptions",
 	}
 	// The routes as the source registers them.
 	files, err := filepath.Glob("*.go")

@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	s.routineRoutes(authed)
 	s.pushRoutes(authed)
 	s.routesSkills(authed)
+	s.speechRoutes(authed)
 	s.apiTokenRoutes(authed)
 	mux.Handle("/api/v1/", s.requireAuth(s.requireCSRF(s.tokenGate(authed))))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeErr(w, http.StatusNotFound, "no such route") })
