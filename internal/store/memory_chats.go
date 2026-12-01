@@ -93,7 +93,7 @@ func (r memChats) Update(_ context.Context, c *Chat) error {
 	if !ok {
 		return ErrNotFound
 	}
-	cur.Name, cur.Description, cur.Muted, cur.UpdatedAt = c.Name, c.Description, c.Muted, time.Now()
+	cur.Name, cur.Description, cur.Muted, cur.NoNotifications, cur.UpdatedAt = c.Name, c.Description, c.Muted, c.NoNotifications, time.Now()
 	*c = *cur
 	return nil
 }

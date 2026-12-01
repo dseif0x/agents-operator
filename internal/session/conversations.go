@@ -660,9 +660,10 @@ func (s *Service) AgentShareFiles(ctx context.Context, sess *store.Session, a ru
 }
 
 // notifyConvo pushes a notification about a conversation session to its
-// owner (held back while they look at the session).
+// owner (held back while they look at the session), unless the session's
+// notifications are off.
 func (s *Service) notifyConvo(sess *store.Session, title, body string) {
-	if s.Push == nil {
+	if s.Push == nil || sess.NoNotifications {
 		return
 	}
 	s.Push.Notify(sess.OwnerID, push.Notification{Title: title, Body: body, URL: "/sessions/" + sess.ID, Tag: "session-" + sess.ID})
