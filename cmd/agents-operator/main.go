@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -215,6 +216,24 @@ func run() error {
 			errc <- err
 		}
 	}()
+
+	// Profiling, only when asked for (AGENTS_OPERATOR_PPROF_ADDR): its own
+	// listener so the API's middleware and auth don't apply and nothing of it
+	// is reachable through the main port.
+	if cfg.PprofAddr != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		go func() {
+			log.Warn("pprof listening (no authentication; turn it off when done)", "addr", cfg.PprofAddr)
+			if err := (&http.Server{Addr: cfg.PprofAddr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe(); err != nil {
+				log.Error("pprof listener stopped", "err", err)
+			}
+		}()
+	}
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
