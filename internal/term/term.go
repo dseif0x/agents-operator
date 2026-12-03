@@ -45,13 +45,24 @@ type Proxy struct {
 	Client *http.Client
 }
 
+// defaultClient is shared by every Proxy without a Client of its own. It
+// used to be built per call: each status poll (every running session, every
+// poll interval) then got a fresh Transport whose keep-alive connection was
+// never reused or closed (a custom Transport has no idle timeout), leaving
+// two goroutines and their buffers per call. The hub grew ~70 MiB/h and was
+// OOM-killed at its 1 GiB limit every ~14-20 h (4,600 goroutines, 2,265
+// idle runner connections after 45 min).
+var defaultClient = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+	DialContext:         (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
+	MaxIdleConnsPerHost: 2,
+	IdleConnTimeout:     90 * time.Second,
+}}
+
 func (p *Proxy) client() *http.Client {
 	if p.Client != nil {
 		return p.Client
 	}
-	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
-		DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
-	}}
+	return defaultClient
 }
 
 func (e Endpoint) base() string { return "http://" + net.JoinHostPort(e.IP, strconv.Itoa(e.Port)) }
