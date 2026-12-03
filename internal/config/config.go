@@ -100,7 +100,11 @@ type Toleration struct {
 
 // Config is the fully parsed hub configuration.
 type Config struct {
-	ListenAddr  string
+	ListenAddr string
+	// PprofAddr, when set, serves Go's net/http/pprof on its own listener
+	// (e.g. ":6060") for chasing memory or goroutine leaks. Off by default:
+	// it has no authentication, so only turn it on briefly.
+	PprofAddr   string
 	PublicURL   *url.URL
 	DatabaseURL string
 	Namespace   string
@@ -321,6 +325,7 @@ func load(get lookup) (*Config, error) {
 
 	c := &Config{
 		ListenAddr:             str("LISTEN_ADDR", ":8080"),
+		PprofAddr:              str("PPROF_ADDR", ""),
 		DatabaseURL:            required("DATABASE_URL"),
 		Kubeconfig:             str("KUBECONFIG", ""),
 		RunnerImage:            str("RUNNER_IMAGE", "ghcr.io/dseif0x/agents-operator-runner"),
