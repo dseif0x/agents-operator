@@ -120,7 +120,9 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
     const list = (sessions ?? []).filter((s) => !q || `${s.name} ${s.handle} ${s.agent} ${s.persona}`.toLowerCase().includes(q));
     return list.sort((a, b) => lastActive(b).localeCompare(lastActive(a)));
   }, [sessions, q]);
-  const attention = agents.filter(needsYou);
+  // "Needs you" and the rail's dot ignore the search: a question from an
+  // agent the filter hides must not disappear with it.
+  const attention = useMemo(() => (sessions ?? []).filter(needsYou).sort((a, b) => lastActive(b).localeCompare(lastActive(a))), [sessions]);
   const chatList = useMemo(() => {
     const list = (chats ?? []).filter((c) => !q || `${c.name} ${c.description}`.toLowerCase().includes(q));
     return list.sort((a, b) => (b.last_message?.created_at ?? b.created_at).localeCompare(a.last_message?.created_at ?? a.created_at));
