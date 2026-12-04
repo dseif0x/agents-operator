@@ -56,6 +56,8 @@ export interface Session {
   handle: string;
   /** Directory under /workspace the agent starts in; "" = /workspace. Fixed at creation. */
   work_dir: string;
+  /** The family of a duplicate: the id of the first agent it was copied from (that agent may be gone). Null for an agent that is no copy. */
+  origin_id: string | null;
   /** OpenCode only: agent definition (Markdown with front matter) started with --agent. */
   agent_definition: string;
   /** What kubectl in the pod may do: nothing, read the cluster, also write in k8s_namespaces, or own a sandbox cluster. */

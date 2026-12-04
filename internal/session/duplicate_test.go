@@ -59,6 +59,16 @@ func TestDuplicate(t *testing.T) {
 	if dup.Name != "reviewer 2" {
 		t.Fatalf("name = %q", dup.Name)
 	}
+	// The copy joins the source's family; the source itself is no copy.
+	if dup.OriginID != src.ID || src.OriginID != "" {
+		t.Fatalf("origin = %q (source %q), want %q", dup.OriginID, src.OriginID, src.ID)
+	}
+	if v := svc.View(dup); v.OriginID == nil || *v.OriginID != src.ID {
+		t.Fatalf("view origin = %v", v.OriginID)
+	}
+	if v := svc.View(src); v.OriginID != nil {
+		t.Fatalf("source view origin = %v", *v.OriginID)
+	}
 	if dup.Agent != "claude" || dup.PVCSize != "5Gi" || dup.StorageClass != "nfs-fast" || dup.ImageTag != "1.2.3" ||
 		len(dup.Repos) != 2 || dup.Repos[0].Branch != "dev" || dup.Repos[1].Path != "lib" || dup.WorkDir != "" ||
 		dup.Resources.Limits.Memory != "4Gi" || dup.Resources.Limits.Extended["nvidia.com/gpu"] != "1" ||
@@ -83,9 +93,15 @@ func TestDuplicate(t *testing.T) {
 	if ms, _ := svc.Store.Memories().List(ctx, src.ID); len(ms) != 2 {
 		t.Fatalf("source memories = %+v", ms)
 	}
-	// The next number is counted on from a numbered name.
-	if d, err := svc.Duplicate(ctx, u, dup.ID, DuplicateRequest{}); err != nil || d.Name != "reviewer 3" {
+	// The next number is counted on from a numbered name, and a copy of a
+	// copy stays in the first one's family.
+	if d, err := svc.Duplicate(ctx, u, dup.ID, DuplicateRequest{}); err != nil || d.Name != "reviewer 3" || d.OriginID != src.ID {
 		t.Fatalf("duplicate of the duplicate = %+v, %v", d, err)
+	}
+	// An edit never moves a session to another family.
+	edited, err := svc.Update(ctx, u, dup.ID, CreateRequest{Name: "renamed copy"})
+	if err != nil || edited.OriginID != src.ID {
+		t.Fatalf("origin after an edit = %+v, %v", edited, err)
 	}
 
 	// References the owner deleted since are dropped, as a start ignores them.
@@ -123,6 +139,13 @@ func TestDuplicate(t *testing.T) {
 	}
 	if _, err := svc.Duplicate(ctx, u, src.ID, DuplicateRequest{}); err != ErrInvalidTransition {
 		t.Fatalf("duplicate while deleting = %v", err)
+	}
+	// Once the first one is gone, its id still holds the family together.
+	if err := svc.Store.Sessions().Delete(ctx, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := svc.Duplicate(ctx, u, dup.ID, DuplicateRequest{}); err != nil || d.OriginID != src.ID {
+		t.Fatalf("duplicate after the original was deleted = %+v, %v", d, err)
 	}
 }
 

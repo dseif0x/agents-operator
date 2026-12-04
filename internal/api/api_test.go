@@ -248,8 +248,11 @@ func TestSessionCRUD(t *testing.T) {
 	}
 	// Duplicate: a new session with the same settings; the body is optional.
 	resp, body = e.do(t, http.MethodPost, "/api/v1/sessions/"+id+"/duplicate", nil, "hub.test")
-	if resp.StatusCode != http.StatusCreated || body["name"] != "one 2" || body["id"] == id || body["state"] != "creating" || body["repos"].([]any)[0].(map[string]any)["url"] != "https://github.com/x/y.git" {
+	if resp.StatusCode != http.StatusCreated || body["name"] != "one 2" || body["id"] == id || body["state"] != "creating" || body["repos"].([]any)[0].(map[string]any)["url"] != "https://github.com/x/y.git" || body["origin_id"] != id {
 		t.Fatalf("duplicate = %d %v", resp.StatusCode, body)
+	}
+	if resp, body = e.do(t, http.MethodGet, "/api/v1/sessions/"+id, nil, "hub.test"); resp.StatusCode != http.StatusOK || body["origin_id"] != nil {
+		t.Fatalf("the source has an origin: %d %v", resp.StatusCode, body)
 	}
 	resp, body = e.do(t, http.MethodPost, "/api/v1/sessions/"+id+"/duplicate", map[string]any{"name": "named", "memories": true}, "hub.test")
 	if resp.StatusCode != http.StatusCreated || body["name"] != "named" {

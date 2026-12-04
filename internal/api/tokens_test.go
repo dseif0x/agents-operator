@@ -876,3 +876,39 @@ func TestTokenSSE(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+// A duplicate's origin_id names another session. A token restricted to
+// sessions sees it only when that session is one of its own too.
+func TestRestrictedTokenOrigin(t *testing.T) {
+	e := newEnv(t)
+	e.api.keepalive = 50 * time.Millisecond
+	e.login(t)
+	ctx := context.Background()
+	orig := e.newSession(t, "orig")
+	_, body := e.do(t, http.MethodPost, "/api/v1/sessions/"+orig+"/duplicate", nil, "hub.test")
+	copyID, _ := body["id"].(string)
+	if body["origin_id"] != orig {
+		t.Fatalf("duplicate = %v", body)
+	}
+	alone, _ := e.newToken(t, "copy only", copyID)
+	both, _ := e.newToken(t, "family", copyID, orig)
+	for _, path := range []string{"/api/v1/sessions/" + copyID, "/api/v1/sessions"} {
+		if resp, raw := e.asToken(t, alone, http.MethodGet, path, nil); resp.StatusCode != http.StatusOK || strings.Contains(raw, orig) || !strings.Contains(raw, `"origin_id":null`) {
+			t.Errorf("GET %s for a token without the origin = %d %s", path, resp.StatusCode, raw)
+		}
+	}
+	if resp, raw := e.asToken(t, both, http.MethodGet, "/api/v1/sessions/"+copyID, nil); resp.StatusCode != http.StatusOK || !strings.Contains(raw, `"origin_id":"`+orig+`"`) {
+		t.Errorf("GET for a token with the origin = %d %s", resp.StatusCode, raw)
+	}
+
+	scoped := e.stream(t, alone)
+	scoped.waitFor(t, ": connected")
+	time.Sleep(100 * time.Millisecond) // the subscription
+	if _, err := e.api.Sessions.Stop(ctx, e.admin(t), copyID); err != nil {
+		t.Fatal(err)
+	}
+	scoped.waitFor(t, `"state":"stopping"`)
+	if got := scoped.text(); strings.Contains(got, orig) || !strings.Contains(got, `"origin_id":null`) {
+		t.Errorf("the stream of a token without the origin: %q", got)
+	}
+}

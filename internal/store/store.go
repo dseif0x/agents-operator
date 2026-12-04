@@ -248,6 +248,11 @@ type Session struct {
 	// sessions created with no or several repositories). Set once, never
 	// updated: Claude Code keeps its conversations per working directory.
 	WorkDir string
+	// OriginID groups duplicates: a session made by duplicating another one
+	// gets that session's OriginID, or its ID when it has none, so copies of
+	// copies share one. Empty for a session that is not a copy. Set once,
+	// never updated, and kept when the session it names is deleted.
+	OriginID string
 	// AgentDefinition is an OpenClaude agent definition (Markdown with
 	// front matter, see internal/agentdef) the session starts with --agent.
 	AgentDefinition string

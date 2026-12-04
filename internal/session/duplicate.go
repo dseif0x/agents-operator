@@ -33,6 +33,7 @@ type DuplicateRequest struct {
 // the stored row, so nothing of it (environment values included) passes
 // through the client. Account, MCP server and skill references the owner
 // has deleted since are dropped, as a start of the source ignores them.
+// The copy joins the source's family (store.Session.OriginID).
 //
 // Not copied: the workspace and the conversation (the new session clones
 // its repositories into an empty volume), the model picked in the
@@ -58,6 +59,8 @@ func (s *Service) Duplicate(ctx context.Context, owner *store.User, id string, r
 		return nil, err
 	}
 	cr.Name = name
+	// Copies of copies join the family of the first one.
+	cr.origin = cmp.Or(src.OriginID, src.ID)
 	sess, err := s.Create(ctx, owner, cr)
 	if err != nil {
 		return nil, err
