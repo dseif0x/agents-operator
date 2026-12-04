@@ -33,6 +33,35 @@ function saveTabs(tabs: string[]) {
   }
 }
 
+// Collapsed sidebar sections, by key ("agents", "chats"; any other string
+// works too). Only collapsed keys are stored. "Needs you" is never stored:
+// it always starts open, so a question is not hidden by an old click.
+const COLLAPSED_KEY = "agents-operator.collapsed";
+const NOT_REMEMBERED = ["needs"];
+
+function loadCollapsed(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "{}");
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>)
+        .filter(([k, x]) => x === true && !NOT_REMEMBERED.includes(k))
+        .map(([k]) => [k, true]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function saveCollapsed(c: Record<string, boolean>) {
+  try {
+    const keys = Object.keys(c).filter((k) => c[k] && !NOT_REMEMBERED.includes(k));
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(Object.fromEntries(keys.slice(-100).map((k) => [k, true]))));
+  } catch {
+    /* private mode */
+  }
+}
+
 export function Shell(props: { user: User; route: Route; onLogout: () => void }) {
   const { route } = props;
   const [sessions, setSessions] = useState<Session[] | null>(null);
@@ -41,7 +70,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
   const [search, setSearch] = useState("");
   const [tabs, setTabs] = useState<string[]>(loadTabs);
   const [theme, setTheme] = useState(currentTheme());
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
 
   const load = () => {
     api
@@ -132,7 +161,12 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
   const current = route.path === "/sessions/:id" ? sessions?.find((s) => s.id === route.params.id) : undefined;
   const currentChat = route.path === "/chats/:id" ? chats?.find((c) => c.id === route.params.id) : undefined;
   const open = Boolean(path) || ["/chats", "/routines", "/new", "/sessions/:id/edit", "/account"].includes(route.path);
-  const toggle = (k: string) => setCollapsed((c) => ({ ...c, [k]: !c[k] }));
+  const toggle = (k: string) =>
+    setCollapsed((c) => {
+      const next = { ...c, [k]: !c[k] };
+      saveCollapsed(next);
+      return next;
+    });
 
   let content: preact.ComponentChildren;
   if (route.path === "/sessions/:id") {
