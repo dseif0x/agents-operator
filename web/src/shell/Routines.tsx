@@ -7,6 +7,7 @@ import { Link } from "../router";
 import { Avatar } from "./Avatar";
 import { Icon } from "./icons";
 import { shortTime } from "./format";
+import { groupByProject, useProjects } from "../projects";
 
 const localTZ = (() => {
   try {
@@ -488,6 +489,20 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
   const today = new Date().toDateString();
   const upcoming = entries.filter((e) => !e.run && new Date(e.at) > new Date()).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 8);
   const agentTargets = sessions.filter((s) => s.interface === "conversation");
+  // With projects the targets come by project (agents, then chats); without,
+  // one group without a heading, as before.
+  const projects = useProjects();
+  const targetGroups: { name: string | null; agents: Session[]; chats: Chat[] }[] = [{ name: null, agents: agentTargets, chats }];
+  if (projects?.length) {
+    const agentGroups = groupByProject(agentTargets, projects);
+    const chatGroups = groupByProject(chats, projects);
+    targetGroups.splice(0, 1);
+    for (const p of [...projects, null]) {
+      const agents = agentGroups.find((g) => g.project === p)?.items ?? [];
+      const inChats = chatGroups.find((g) => g.project === p)?.items ?? [];
+      if (agents.length + inChats.length > 0) targetGroups.push({ name: p?.name ?? "No project", agents, chats: inChats });
+    }
+  }
 
   if (editing)
     return (
@@ -518,26 +533,31 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
           {picking && (
             <div class="sh-menu sh-target-menu">
               <div class="sh-menu-scroll">
-              {agentTargets.map((s) => (
-                <button
-                  onClick={() => {
-                    setPicking(false);
-                    setEditing({ routine: null, target: { session_id: s.id } });
-                  }}
-                >
-                  <Avatar id={s.id} size={18} /> <span class="sh-model-name">{s.name}</span>
-                </button>
-              ))}
-              {chats.length > 0 && <hr />}
-              {chats.map((c) => (
-                <button
-                  onClick={() => {
-                    setPicking(false);
-                    setEditing({ routine: null, target: { chat_id: c.id } });
-                  }}
-                >
-                  <Icon name="chats" size={16} /> <span class="sh-model-name">{c.name}</span>
-                </button>
+              {targetGroups.map((g, i) => (
+                <>
+                  {g.name !== null && <div class={`sh-menu-group ${i ? "next" : ""}`}>{g.name}</div>}
+                  {g.agents.map((s) => (
+                    <button
+                      onClick={() => {
+                        setPicking(false);
+                        setEditing({ routine: null, target: { session_id: s.id } });
+                      }}
+                    >
+                      <Avatar id={s.id} size={18} /> <span class="sh-model-name">{s.name}</span>
+                    </button>
+                  ))}
+                  {g.name === null && g.agents.length > 0 && g.chats.length > 0 && <hr />}
+                  {g.chats.map((c) => (
+                    <button
+                      onClick={() => {
+                        setPicking(false);
+                        setEditing({ routine: null, target: { chat_id: c.id } });
+                      }}
+                    >
+                      <Icon name="chats" size={16} /> <span class="sh-model-name">{c.name}</span>
+                    </button>
+                  ))}
+                </>
               ))}
               {agentTargets.length === 0 && chats.length === 0 && <div class="rt-hint" style={{ padding: 8 }}>Create an agent first.</div>}
               </div>

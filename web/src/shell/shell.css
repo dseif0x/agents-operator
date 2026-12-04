@@ -2598,6 +2598,20 @@ button.sh-chip {
   overscroll-behavior: contain;
 }
 
+/* a heading inside a menu (the routine targets of one project) */
+.sh-menu-group {
+  padding: 6px 10px 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sh-muted);
+}
+
+.sh-menu-group.next {
+  margin-top: 4px;
+  border-top: 1px solid var(--sh-border);
+  padding-top: 8px;
+}
+
 /* "New routine" target menu: long lists scroll, long names are cut */
 .sh-target-menu {
   max-width: min(320px, calc(100vw - 24px));
@@ -2884,4 +2898,170 @@ button.chat-file {
 
 .cv-question .rt-input {
   margin-top: 8px;
+}
+
+/* ---- projects ---- */
+.sh-project-row {
+  display: flex;
+  align-items: center;
+}
+
+.sh-project-row .sh-section {
+  flex: 1;
+  min-width: 0;
+}
+
+.sh-project-more {
+  width: 26px;
+  height: 26px;
+  margin-top: 6px;
+}
+
+.sh .sh-project-menu {
+  z-index: 60;
+}
+
+.sh-panel-chats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.sh-project-head .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-project-total {
+  font-size: 11.5px;
+  color: var(--sh-muted);
+  opacity: 0.8;
+}
+
+.sh-project-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sh-warn);
+  flex: none;
+}
+
+/* between a project's agents and its chats */
+.sh-divider {
+  height: 1px;
+  margin: 4px 10px;
+  background: var(--sh-border);
+}
+
+.pj-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.pj-card {
+  border: 1px solid var(--sh-border);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--sh-panel);
+  min-width: 0;
+}
+
+.pj-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sh-muted);
+}
+
+.pj-name {
+  color: var(--sh-fg);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pj-needs {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--sh-warn);
+  color: #1a1200;
+}
+
+.pj-meta {
+  font-size: 12px;
+  color: var(--sh-muted);
+  margin: 2px 0 8px 24px;
+}
+
+.pj-agent {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px;
+  border-radius: 9px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.pj-agent:hover {
+  background: var(--sh-hover);
+}
+
+.pj-agent.needs {
+  background: color-mix(in srgb, var(--sh-warn) 14%, transparent);
+}
+
+.pj-agent-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pj-agent-top {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.pj-agent-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pj-agent-state {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--sh-muted);
+}
+
+.pj-agent-line {
+  font-size: 12.5px;
+  color: var(--sh-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .pj-page {
+    padding: 12px 12px 24px;
+  }
+
+  .pj-grid {
+    grid-template-columns: 1fr;
+  }
 }

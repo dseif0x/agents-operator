@@ -303,6 +303,13 @@ var tokenRoutes = map[string]tokenAccess{
 	"DELETE /api/v1/routines/{id}":                   tokenUser,
 	"POST /api/v1/routines/{id}/run":                 tokenUser,
 	"GET /api/v1/routines/{id}/runs":                 tokenUser,
+	// Projects, and moving an agent into one: names of the owner's
+	// projects are no business of a token restricted to sessions.
+	"GET /api/v1/projects":              tokenUser,
+	"POST /api/v1/projects":             tokenUser,
+	"PATCH /api/v1/projects/{id}":       tokenUser,
+	"DELETE /api/v1/projects/{id}":      tokenUser,
+	"PUT /api/v1/sessions/{id}/project": tokenUser,
 }
 
 // restricted reports whether the request signed in with a token that is

@@ -19,6 +19,9 @@ type Chat struct {
 	// NoNotifications keeps the hub from sending push notifications about
 	// what agents write in the chat; the chat itself goes on as before.
 	NoNotifications bool
+	// ProjectID is the owner's project the chat is listed in; empty for
+	// none. Set on Create, changed only by SetProject.
+	ProjectID string
 }
 
 // ChatMember is a session in a chat.
@@ -91,6 +94,10 @@ type Chats interface {
 	List(ctx context.Context, ownerID string) ([]*Chat, error)
 	// Update replaces name, description, muted and notifications.
 	Update(ctx context.Context, c *Chat) error
+	// SetProject moves a chat into one of its owner's projects ("" takes it
+	// out). ErrNotFound when the chat does not exist or the project is not
+	// its owner's.
+	SetProject(ctx context.Context, id, projectID string) error
 	Delete(ctx context.Context, id string) error
 
 	// AddMember is ErrConflict when the session is in the chat already.

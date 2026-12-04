@@ -14,12 +14,16 @@ func (p *Postgres) Chats() Chats { return pgChats{p.pool} }
 
 type pgChats struct{ pool *pgxpool.Pool }
 
-const chatCols = `id, owner_id, name, description, muted, no_notifications, created_at, updated_at`
+const chatCols = `id, owner_id, name, description, muted, no_notifications, created_at, updated_at, project_id`
 
 func scanChat(row pgx.Row) (*Chat, error) {
 	var c Chat
-	if err := row.Scan(&c.ID, &c.OwnerID, &c.Name, &c.Description, &c.Muted, &c.NoNotifications, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	var project *string
+	if err := row.Scan(&c.ID, &c.OwnerID, &c.Name, &c.Description, &c.Muted, &c.NoNotifications, &c.CreatedAt, &c.UpdatedAt, &project); err != nil {
 		return nil, mapErr(err)
+	}
+	if project != nil {
+		c.ProjectID = *project
 	}
 	return &c, nil
 }
@@ -28,8 +32,8 @@ func (r pgChats) Create(ctx context.Context, c *Chat) error {
 	if c.ID == "" {
 		c.ID = NewID()
 	}
-	return mapErr(r.pool.QueryRow(ctx, `INSERT INTO chats (id, owner_id, name, description, muted, no_notifications) VALUES ($1,$2,$3,$4,$5,$6)
-		RETURNING created_at, updated_at`, c.ID, c.OwnerID, c.Name, c.Description, c.Muted, c.NoNotifications).Scan(&c.CreatedAt, &c.UpdatedAt))
+	return mapProjectErr(r.pool.QueryRow(ctx, `INSERT INTO chats (id, owner_id, name, description, muted, no_notifications, project_id) VALUES ($1,$2,$3,$4,$5,$6,$7)
+		RETURNING created_at, updated_at`, c.ID, c.OwnerID, c.Name, c.Description, c.Muted, c.NoNotifications, nullable(c.ProjectID)).Scan(&c.CreatedAt, &c.UpdatedAt))
 }
 
 func (r pgChats) Get(ctx context.Context, id string) (*Chat, error) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api, type Account as AccountInfo, type AccountInput, type ApiToken, type Profile, type Session, type Skill, type User } from "../api";
 import { Nav } from "../components/Nav";
 import { NotificationsCard } from "../components/Notifications";
+import { AgentPicks } from "../components/AgentPicks";
 import { timeAgo } from "../util";
 
 /** What each account kind is, which fields it has and how sessions use it. */
@@ -707,7 +708,6 @@ function TokenForm(props: { sessions: Session[]; onCancel: () => void; onSaved: 
   const [days, setDays] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const toggle = (id: string, on: boolean) => setPicked(on ? [...picked, id] : picked.filter((x) => x !== id));
   const submit = async (e: Event) => {
     e.preventDefault();
     setBusy(true);
@@ -745,16 +745,19 @@ function TokenForm(props: { sessions: Session[]; onCancel: () => void; onSaved: 
             No agents yet.
           </div>
         ) : (
-          <div class="member-picks">
-            {props.sessions.map((s) => (
-              <label class="member-pick">
-                <input type="checkbox" checked={picked.includes(s.id)} onChange={(e) => toggle(s.id, (e.target as HTMLInputElement).checked)} />
-                <span>
-                  {s.name} <span class="muted">· {s.agent}</span>
-                </span>
-              </label>
-            ))}
-          </div>
+          // Grouped by project; a group's box takes the agents the project has
+          // now, and the label says so: agents added later do not join.
+          <AgentPicks
+            sessions={props.sessions}
+            value={picked}
+            onChange={setPicked}
+            allLabel={(n) => (n === "No project" ? "All current agents without a project" : `All current agents of ${n}`)}
+            row={(s) => (
+              <span>
+                {s.name} <span class="muted">· {s.agent}</span>
+              </span>
+            )}
+          />
         ))}
       <label>
         Expires

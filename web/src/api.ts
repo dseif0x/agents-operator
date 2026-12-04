@@ -58,6 +58,8 @@ export interface Session {
   work_dir: string;
   /** The family of a duplicate: the id of the first agent it was copied from (that agent may be gone). Null for an agent that is no copy. */
   origin_id: string | null;
+  /** The project the agent is listed in; null for none. Moved with setSessionProject, never by updateSession. */
+  project_id: string | null;
   /** OpenCode only: agent definition (Markdown with front matter) started with --agent. */
   agent_definition: string;
   /** What kubectl in the pod may do: nothing, read the cluster, also write in k8s_namespaces, or own a sandbox cluster. */
@@ -402,6 +404,15 @@ export interface CreateSessionRequest {
   ai_account?: string;
   mcp_servers?: string[];
   skills?: string[];
+  /** Create only: the project the new agent goes into. An edit ignores it. */
+  project_id?: string;
+}
+
+/** A folder for agents and chats. */
+export interface Project {
+  id: string;
+  name: string;
+  created_at: string;
 }
 
 export class ApiError extends Error {
@@ -514,9 +525,19 @@ export const api = {
 
   chats: () => request<{ chats: Chat[] }>("GET", "/chats"),
   chat: (id: string) => request<Chat>("GET", `/chats/${id}`),
-  createChat: (name: string, members: string[], description = "") => request<Chat>("POST", "/chats", { name, members, description }),
-  updateChat: (id: string, patch: { name?: string; description?: string; muted?: boolean; notifications?: boolean }) =>
+  createChat: (name: string, members: string[], description = "", projectId = "") =>
+    request<Chat>("POST", "/chats", projectId ? { name, members, description, project_id: projectId } : { name, members, description }),
+  /** project_id "" takes the chat out of its project. */
+  updateChat: (id: string, patch: { name?: string; description?: string; muted?: boolean; notifications?: boolean; project_id?: string }) =>
     request<Chat>("PATCH", `/chats/${id}`, patch),
+
+  projects: () => request<{ projects: Project[] }>("GET", "/projects"),
+  createProject: (name: string) => request<Project>("POST", "/projects", { name }),
+  renameProject: (id: string, name: string) => request<Project>("PATCH", `/projects/${id}`, { name }),
+  /** Dissolve a project: its agents and chats stay, without one. */
+  deleteProject: (id: string) => request<{ ok: boolean }>("DELETE", `/projects/${id}`),
+  /** Move an agent into a project ("" for none); nothing else changes and nothing restarts. */
+  setSessionProject: (id: string, projectId: string) => request<Session>("PUT", `/sessions/${id}/project`, { project_id: projectId || null }),
   deleteChat: (id: string) => request<{ ok: boolean }>("DELETE", `/chats/${id}`),
   addChatMember: (id: string, sessionId: string) => request<Chat>("POST", `/chats/${id}/members`, { session_id: sessionId }),
   removeChatMember: (id: string, sessionId: string) => request<Chat>("DELETE", `/chats/${id}/members/${sessionId}`),
@@ -638,6 +659,8 @@ export interface Chat {
   unread: number;
   created_at: string;
   updated_at: string;
+  /** The project the chat is listed in; null for none. */
+  project_id: string | null;
 }
 
 // ---- the event stream ----
@@ -662,7 +685,7 @@ function connect() {
     retry = 1000;
     openListeners.forEach((fn) => fn());
   };
-  for (const type of ["session", "deleted", "chat", "chat_message", "item"]) {
+  for (const type of ["session", "deleted", "chat", "chat_message", "item", "project"]) {
     es.addEventListener(type, (ev: MessageEvent) => {
       let data: unknown;
       try {
@@ -714,6 +737,23 @@ export function subscribeChats(onChat: (id: string, chat: Chat | null) => void, 
       chat_message: (d) => {
         const v = d as { message?: ChatMessage };
         if (v.message) onMessage(v.message);
+      },
+    },
+    onOpen,
+  );
+}
+
+/**
+ * Project events: created or renamed (project set) or dissolved (null). On
+ * a dissolve the hub sends no event per agent or chat: whoever holds them
+ * clears their project_id itself.
+ */
+export function subscribeProjects(onProject: (id: string, project: Project | null) => void, onOpen?: () => void): () => void {
+  return onEvents(
+    {
+      project: (d) => {
+        const v = d as { id: string; project?: Project };
+        onProject(v.id, v.project ?? null);
       },
     },
     onOpen,

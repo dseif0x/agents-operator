@@ -50,8 +50,13 @@ func copyMessage(msg *ChatMessage) *ChatMessage {
 }
 
 func (r memChats) Create(_ context.Context, c *Chat) error {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
+	if !r.m.ownProject(c.OwnerID, c.ProjectID) {
+		return ErrNotFound
+	}
 	if c.ID == "" {
 		c.ID = NewID()
 	}

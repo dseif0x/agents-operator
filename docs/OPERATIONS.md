@@ -268,7 +268,7 @@ There are two kinds of token.
 
 Any other session answers 404, any other route 403. When a session is deleted the token loses it; it never gains one.
 
-**For everything a token can do.** The token is you for sessions, chats and routines: it creates, changes, duplicates (`POST /sessions/{id}/duplicate`) and deletes them. Three things stay with the browser login for every token: the tokens themselves; changing accounts, the profile and the skill library (it can read them, to pick an account for a new session); and the terminal. It cannot read your stored keys through the API, but the agents it creates and instructs work with them, so keep such a token as safe as your password and prefer the first kind where it is enough.
+**For everything a token can do.** The token is you for sessions, chats, projects and routines: it creates, changes, duplicates (`POST /sessions/{id}/duplicate`), moves between projects and deletes them. Three things stay with the browser login for every token: the tokens themselves; changing accounts, the profile and the skill library (it can read them, to pick an account for a new session); and the terminal. It cannot read your stored keys through the API, but the agents it creates and instructs work with them, so keep such a token as safe as your password and prefer the first kind where it is enough.
 
 Things to know:
 
