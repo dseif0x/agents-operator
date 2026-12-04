@@ -267,6 +267,7 @@ var tokenRoutes = map[string]tokenAccess{
 	// A token that is not restricted also manages sessions, chats and
 	// routines as its user does.
 	"POST /api/v1/sessions":                          tokenUser,
+	"POST /api/v1/sessions/{id}/duplicate":           tokenUser,
 	"PATCH /api/v1/sessions/{id}":                    tokenUser,
 	"DELETE /api/v1/sessions/{id}":                   tokenUser,
 	"POST /api/v1/sessions/{id}/restart":             tokenUser,

@@ -246,6 +246,23 @@ func TestSessionCRUD(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || body["_raw"] != "line1\n" {
 		t.Fatalf("logs = %d %v", resp.StatusCode, body)
 	}
+	// Duplicate: a new session with the same settings; the body is optional.
+	resp, body = e.do(t, http.MethodPost, "/api/v1/sessions/"+id+"/duplicate", nil, "hub.test")
+	if resp.StatusCode != http.StatusCreated || body["name"] != "one 2" || body["id"] == id || body["state"] != "creating" || body["repos"].([]any)[0].(map[string]any)["url"] != "https://github.com/x/y.git" {
+		t.Fatalf("duplicate = %d %v", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, http.MethodPost, "/api/v1/sessions/"+id+"/duplicate", map[string]any{"name": "named", "memories": true}, "hub.test")
+	if resp.StatusCode != http.StatusCreated || body["name"] != "named" {
+		t.Fatalf("named duplicate = %d %v", resp.StatusCode, body)
+	}
+	for _, bad := range []any{map[string]any{"name": "bad/name"}, map[string]any{"bogus": 1}} {
+		if resp, body = e.do(t, http.MethodPost, "/api/v1/sessions/"+id+"/duplicate", bad, "hub.test"); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("duplicate with %v = %d %v", bad, resp.StatusCode, body)
+		}
+	}
+	if resp, _ = e.do(t, http.MethodPost, "/api/v1/sessions/"+store.NewID()+"/duplicate", nil, "hub.test"); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("duplicate of a missing session = %d", resp.StatusCode)
+	}
 	resp, body = e.do(t, http.MethodDelete, "/api/v1/sessions/"+id, nil, "hub.test")
 	if resp.StatusCode != http.StatusAccepted || body["state"] != "deleting" {
 		t.Fatalf("delete = %d %v", resp.StatusCode, body)

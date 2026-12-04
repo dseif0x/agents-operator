@@ -456,6 +456,9 @@ export const api = {
   createSession: (req: CreateSessionRequest) => request<Session>("POST", "/sessions", req),
   /** Replace a stopped session's settings; same body as create. */
   updateSession: (id: string, req: CreateSessionRequest) => request<Session>("PATCH", `/sessions/${id}`, req),
+  /** A new session with the settings of an existing one; the hub copies them, env included. Empty name: the next free number. */
+  duplicateSession: (id: string, req: { name?: string; memories?: boolean } = {}) =>
+    request<Session>("POST", `/sessions/${id}/duplicate`, req),
   deleteSession: (id: string) => request<Session>("DELETE", `/sessions/${id}`),
   startSession: (id: string) => request<Session>("POST", `/sessions/${id}/start`),
   stopSession: (id: string) => request<Session>("POST", `/sessions/${id}/stop`),

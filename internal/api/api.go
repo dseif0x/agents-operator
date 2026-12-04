@@ -86,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	authed.HandleFunc("GET /api/v1/sessions/{id}", s.getSession)
 	authed.HandleFunc("PATCH /api/v1/sessions/{id}", s.updateSession)
 	authed.HandleFunc("DELETE /api/v1/sessions/{id}", s.deleteSession)
+	authed.HandleFunc("POST /api/v1/sessions/{id}/duplicate", s.duplicateSession)
 	authed.HandleFunc("POST /api/v1/sessions/{id}/start", s.startSession)
 	authed.HandleFunc("POST /api/v1/sessions/{id}/stop", s.stopSession)
 	authed.HandleFunc("POST /api/v1/sessions/{id}/restart", s.restartSession)
@@ -422,6 +423,22 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Sessions.View(sess))
+}
+
+// duplicateSession creates a new session with an existing one's settings.
+// The body is optional: {"name": …, "memories": true}.
+func (s *Server) duplicateSession(w http.ResponseWriter, r *http.Request) {
+	var req session.DuplicateRequest
+	if err := decode(r, &req); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sess, err := s.Sessions.Duplicate(r.Context(), principal(r).User, r.PathValue("id"), req)
+	if err != nil {
+		s.mapErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, s.Sessions.View(sess))
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {

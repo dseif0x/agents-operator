@@ -925,6 +925,9 @@ function SessionMenu({ session }: { session: Session }) {
           <Link href={`/sessions/${session.id}/edit`}>
             <Icon name="sliders" size={16} /> Settings
           </Link>
+          <button onClick={() => act(() => duplicateAgent(session))}>
+            <Icon name="copy" size={16} /> Duplicate agent
+          </button>
           <hr />
           <button
             class="danger"
@@ -942,6 +945,23 @@ function SessionMenu({ session }: { session: Session }) {
       )}
     </div>
   );
+}
+
+/**
+ * Start a new agent with this one's settings. The hub makes the copy, so
+ * environment values never pass through the page; the new agent gets its
+ * own workspace and conversation, and the memories only if the owner says so.
+ */
+async function duplicateAgent(session: Session) {
+  const name = prompt(
+    `A new agent with the settings of ${session.name}, with its own workspace and conversation.\n\nName (leave empty for the next free number):`,
+    "",
+  );
+  if (name === null) return;
+  const { memories } = await api.memories(session.id);
+  const copyMemories = memories.length > 0 && confirm(`Copy its ${memories.length === 1 ? "memory" : `${memories.length} memories`} as well?`);
+  const created = await api.duplicateSession(session.id, { name: name.trim(), memories: copyMemories });
+  navigate(`/sessions/${created.id}`);
 }
 
 function InfoPanel({ session, onClose }: { session: Session; onClose: () => void }) {

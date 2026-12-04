@@ -485,6 +485,7 @@ func TestRestrictedToken(t *testing.T) {
 	chat, _ := e.api.Sessions.CreateChat(ctx, e.admin(t), session.ChatInput{Name: ptr("room"), Members: []string{mine}})
 	denied := []call{
 		{method: http.MethodPost, path: "/api/v1/sessions", body: map[string]any{"name": "new", "agent": "claude"}},
+		{method: http.MethodPost, path: p + "/duplicate"},
 		{method: http.MethodPatch, path: p, body: map[string]any{"name": "renamed"}},
 		{method: http.MethodPut, path: p, body: map[string]any{"name": "renamed"}},
 		{method: http.MethodDelete, path: p},
@@ -579,6 +580,7 @@ func TestUnrestrictedToken(t *testing.T) {
 	for _, c := range []call{
 		{http.MethodGet, p, nil, http.StatusOK},
 		{http.MethodPatch, p, map[string]any{"name": "renamed"}, http.StatusOK},
+		{http.MethodPost, p + "/duplicate", map[string]any{"name": "copy"}, http.StatusCreated},
 		{http.MethodGet, p + "/events", nil, http.StatusOK},
 		{http.MethodGet, p + "/logs", nil, http.StatusOK},
 		{http.MethodGet, p + "/memories", nil, http.StatusOK},
