@@ -2598,6 +2598,20 @@ button.sh-chip {
   overscroll-behavior: contain;
 }
 
+/* a heading inside a menu (the routine targets of one project) */
+.sh-menu-group {
+  padding: 6px 10px 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sh-muted);
+}
+
+.sh-menu-group.next {
+  margin-top: 4px;
+  border-top: 1px solid var(--sh-border);
+  padding-top: 8px;
+}
+
 /* "New routine" target menu: long lists scroll, long names are cut */
 .sh-target-menu {
   max-width: min(320px, calc(100vw - 24px));

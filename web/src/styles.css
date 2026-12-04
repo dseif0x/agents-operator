@@ -993,6 +993,22 @@ kbd {
   width: 20px;
 }
 
+/* agents grouped by project: the group's box, then its agents indented */
+.member-group {
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+.member-pick.grouped {
+  padding-left: 22px;
+}
+
+.member-search {
+  margin-bottom: 2px;
+}
+
 .chat-view {
   display: flex;
   flex-direction: column;

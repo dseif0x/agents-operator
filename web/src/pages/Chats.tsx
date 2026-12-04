@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type ChatMember, type ChatMessage, type Session, type User } from "../api";
 import { Nav } from "../components/Nav";
 import { ProjectSelect } from "../components/ProjectSelect";
+import { AgentPicks } from "../components/AgentPicks";
+import { groupByProject, useProjects } from "../projects";
 import { PushPrompt } from "../components/Notifications";
 import { Link, navigate } from "../router";
 import { copyCode, mentionedHandles, renderMessage } from "../markdown";
@@ -257,24 +259,20 @@ function NewChat(props: { sessions: Session[]; onCancel: () => void; onCreated: 
       <ProjectSelect id="chat-project" value={project} onChange={setProject} />
       <label>Agents</label>
       {agents.length === 0 && <div class="muted">No agent sessions yet.</div>}
-      <div class="member-picks">
-        {agents.map((s) => (
-          <label class="member-pick">
-            <input
-              type="checkbox"
-              checked={members.includes(s.id)}
-              onChange={(e) => {
-                const on = (e.target as HTMLInputElement).checked;
-                setMembers((cur) => (on ? [...cur, s.id] : cur.filter((x) => x !== s.id)));
-              }}
-            />
+      <AgentPicks
+        sessions={agents}
+        value={members}
+        onChange={setMembers}
+        first={project}
+        row={(s) => (
+          <>
             <Avatar id={s.id} name={s.name} />
             <span>
               {s.name} <span class="muted">@{s.handle} · {s.agent}</span>
             </span>
-          </label>
-        ))}
-      </div>
+          </>
+        )}
+      />
       {error && <div class="error">{error}</div>}
       <div class="row" style="margin-top:12px">
         <button class="btn primary" disabled={busy || !name.trim()}>
@@ -874,6 +872,12 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
     }
   };
   const candidates = props.sessions.filter((s) => s.agent !== "shell" && !chat.members.some((m) => m.session_id === s.id));
+  const projects = useProjects();
+  const option = (s: Session) => (
+    <option value={s.id}>
+      {s.name} (@{s.handle})
+    </option>
+  );
   const dirty = name !== chat.name || description !== chat.description;
 
   return (
@@ -938,11 +942,9 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
         <div class="row" style="margin-top:8px;gap:6px">
           <select value={add} onChange={(e) => setAdd((e.target as HTMLSelectElement).value)} style="flex:1">
             <option value="">Add an agent…</option>
-            {candidates.map((s) => (
-              <option value={s.id}>
-                {s.name} (@{s.handle})
-              </option>
-            ))}
+            {projects?.length
+              ? groupByProject(candidates, projects, chat.project_id ?? "").map((g) => <optgroup label={g.project?.name ?? "No project"}>{g.items.map(option)}</optgroup>)
+              : candidates.map(option)}
           </select>
           <button
             class="btn small"

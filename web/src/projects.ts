@@ -99,3 +99,26 @@ export async function newProjectPrompt(): Promise<Project | null> {
     return null;
   }
 }
+
+/** A project's share of a list; project null is "No project". */
+export interface ProjectGroup<T> {
+  project: Project | null;
+  items: T[];
+}
+
+/**
+ * Items (agents, chats) by project: the project `first` (where one comes
+ * from) on top, then the others by name, then those without a project (or
+ * with one the list does not know). Empty groups are left out.
+ */
+export function groupByProject<T extends { project_id: string | null }>(items: T[], projects: Project[] | null, first = ""): ProjectGroup<T>[] {
+  const list = [...(projects ?? [])].sort(byName);
+  const top = list.findIndex((p) => p.id === first);
+  if (top > 0) list.unshift(...list.splice(top, 1));
+  const known = new Set(list.map((p) => p.id));
+  const groups: ProjectGroup<T>[] = [...list, null].map((project) => ({
+    project,
+    items: items.filter((it) => (project ? it.project_id === project.id : !it.project_id || !known.has(it.project_id))),
+  }));
+  return groups.filter((g) => g.items.length > 0);
+}
