@@ -516,7 +516,8 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
             <Icon name="plus" size={14} /> New routine
           </button>
           {picking && (
-            <div class="sh-menu">
+            <div class="sh-menu sh-target-menu">
+              <div class="sh-menu-scroll">
               {agentTargets.map((s) => (
                 <button
                   onClick={() => {
@@ -524,7 +525,7 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
                     setEditing({ routine: null, target: { session_id: s.id } });
                   }}
                 >
-                  <Avatar id={s.id} size={18} /> {s.name}
+                  <Avatar id={s.id} size={18} /> <span class="sh-model-name">{s.name}</span>
                 </button>
               ))}
               {chats.length > 0 && <hr />}
@@ -535,10 +536,11 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
                     setEditing({ routine: null, target: { chat_id: c.id } });
                   }}
                 >
-                  <Icon name="chats" size={16} /> {c.name}
+                  <Icon name="chats" size={16} /> <span class="sh-model-name">{c.name}</span>
                 </button>
               ))}
               {agentTargets.length === 0 && chats.length === 0 && <div class="rt-hint" style={{ padding: 8 }}>Create an agent first.</div>}
+              </div>
             </div>
           )}
         </div>

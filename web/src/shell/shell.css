@@ -2579,6 +2579,11 @@ button.sh-chip {
   overscroll-behavior: contain;
 }
 
+/* "New routine" target menu: long lists scroll, long names are cut */
+.sh-target-menu {
+  max-width: min(320px, calc(100vw - 24px));
+}
+
 .sh .sh-menu-search {
   width: 100%;
   min-height: 0;
