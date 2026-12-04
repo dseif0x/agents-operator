@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { api, subscribeChats, subscribeSessions, type Chat, type ChatMember, type ChatMessage, type Session, type User } from "../api";
+import { api, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type ChatMember, type ChatMessage, type Session, type User } from "../api";
 import { Nav } from "../components/Nav";
+import { ProjectSelect } from "../components/ProjectSelect";
 import { PushPrompt } from "../components/Notifications";
 import { Link, navigate } from "../router";
 import { copyCode, mentionedHandles, renderMessage } from "../markdown";
@@ -127,6 +128,17 @@ export function Chats(props: { user: User; onLogout: () => void; chatId?: string
     [],
   );
 
+  // A dissolved project: its chats and agents have none any more.
+  useEffect(
+    () =>
+      subscribeProjects((id, p) => {
+        if (p) return;
+        setChats((cur) => cur && cur.map((c) => (c.project_id === id ? { ...c, project_id: null } : c)));
+        setSessions((cur) => cur.map((s) => (s.project_id === id ? { ...s, project_id: null } : s)));
+      }),
+    [],
+  );
+
   // Picking a chat leaves the new-chat form.
   useEffect(() => setCreating(Boolean(props.creating)), [props.chatId, props.creating]);
 
@@ -211,6 +223,8 @@ export function Chats(props: { user: User; onLogout: () => void; chatId?: string
 function NewChat(props: { sessions: Session[]; onCancel: () => void; onCreated: (c: Chat) => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  // From a project's menu the chat starts in that project (?project=<id>).
+  const [project, setProject] = useState(() => new URLSearchParams(location.search).get("project") || "");
   const [members, setMembers] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -220,7 +234,7 @@ function NewChat(props: { sessions: Session[]; onCancel: () => void; onCreated: 
     setBusy(true);
     setError("");
     try {
-      props.onCreated(await api.createChat(name, members, description));
+      props.onCreated(await api.createChat(name, members, description, project));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -239,6 +253,8 @@ function NewChat(props: { sessions: Session[]; onCancel: () => void; onCreated: 
         rows={3}
         placeholder="The goal, and who does what. Agents can look it up when they need it."
       />
+      <label for="chat-project">Project</label>
+      <ProjectSelect id="chat-project" value={project} onChange={setProject} />
       <label>Agents</label>
       {agents.length === 0 && <div class="muted">No agent sessions yet.</div>}
       <div class="member-picks">
@@ -882,6 +898,8 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
           Save
         </button>
       )}
+      <label for="chat-info-project">Project</label>
+      <ProjectSelect id="chat-info-project" value={chat.project_id ?? ""} onChange={(id) => run(() => api.updateChat(chat.id, { project_id: id }))} />
       <label>Agents</label>
       {chat.members.length === 0 && <div class="muted">None yet.</div>}
       {chat.members.map((m) => (

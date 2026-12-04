@@ -2,7 +2,8 @@
 // folded per turn, the queue, and the composer.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
-import { api, subscribeItems, type ConvItem, type Session } from "../api";
+import { api, subscribeChats, subscribeItems, type Chat, type ConvItem, type Session } from "../api";
+import { newProjectPrompt, useProjects } from "../projects";
 import { Link, navigate } from "../router";
 import { copyCode, renderMessage } from "../markdown";
 import { previewKind, TextPreview, VideoFile } from "../attachments";
@@ -885,15 +886,24 @@ function ContextRing({ used, size }: { used?: number; size?: number }) {
 
 function SessionMenu({ session }: { session: Session }) {
   const [open, setOpen] = useState(false);
+  // "Move to project…" turns the menu into the list of projects.
+  const [moving, setMoving] = useState(false);
+  const projects = useProjects();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     addEventListener("mousedown", close);
-    return () => removeEventListener("mousedown", close);
+    addEventListener("keydown", key);
+    return () => {
+      removeEventListener("mousedown", close);
+      removeEventListener("keydown", key);
+    };
   }, [open]);
+  useEffect(() => setMoving(false), [open]);
   const act = async (fn: () => Promise<unknown>) => {
     setOpen(false);
     try {
@@ -902,13 +912,40 @@ function SessionMenu({ session }: { session: Session }) {
       alert((e as Error).message);
     }
   };
+  const moveTo = (projectId: string) => act(() => api.setSessionProject(session.id, projectId));
   const running = session.state === "running" || session.state === "creating";
   return (
     <div class="sh-menu-wrap" ref={ref}>
       <button class="sh-icon-btn" title="More" onClick={() => setOpen((o) => !o)}>
         <Icon name="more" size={18} />
       </button>
-      {open && (
+      {open && moving && (
+        <div class="sh-menu sh-target-menu" role="menu">
+          <div class="rt-hint" style={{ padding: "4px 10px 6px" }}>
+            Move {session.name} to
+          </div>
+          <div class="sh-menu-scroll">
+            {[{ id: "", name: "No project" }, ...(projects ?? [])].map((p) => (
+              <button onClick={() => moveTo(p.id)} disabled={(session.project_id ?? "") === p.id}>
+                <span style={{ width: 16, flex: "none" }}>{(session.project_id ?? "") === p.id && <Icon name="check" size={14} />}</span>
+                <span class="sh-model-name">{p.name}</span>
+              </button>
+            ))}
+          </div>
+          <hr />
+          <button
+            onClick={() =>
+              act(async () => {
+                const p = await newProjectPrompt();
+                if (p) await api.setSessionProject(session.id, p.id);
+              })
+            }
+          >
+            <Icon name="plus" size={16} /> New project…
+          </button>
+        </div>
+      )}
+      {open && !moving && (
         <div class="sh-menu">
           {running || session.state === "restarting" ? (
             <button disabled={session.state === "restarting"} onClick={() => act(() => api.restartSession(session.id))}>
@@ -927,6 +964,9 @@ function SessionMenu({ session }: { session: Session }) {
           </Link>
           <button onClick={() => act(() => duplicateAgent(session))}>
             <Icon name="copy" size={16} /> Duplicate agent
+          </button>
+          <button onClick={() => setMoving(true)} disabled={session.state === "deleting"}>
+            <Icon name="folder" size={16} /> Move to project…
           </button>
           <hr />
           <button
@@ -964,8 +1004,35 @@ async function duplicateAgent(session: Session) {
   navigate(`/sessions/${created.id}`);
 }
 
+/** The chats an agent is in, kept current by the event stream. */
+function useChatsOf(sessionId: string): Chat[] | null {
+  const [chats, setChats] = useState<Chat[] | null>(null);
+  useEffect(() => {
+    const load = () =>
+      api
+        .chats()
+        .then((r) => setChats(r.chats))
+        .catch(() => setChats([]));
+    load();
+    return subscribeChats(
+      (id, chat) =>
+        setChats((cur) => {
+          if (!cur) return cur;
+          if (!chat) return cur.filter((c) => c.id !== id);
+          return cur.some((c) => c.id === id) ? cur.map((c) => (c.id === id ? chat : c)) : [...cur, chat];
+        }),
+      () => undefined,
+      load,
+    );
+  }, []);
+  return chats && chats.filter((c) => c.members.some((m) => m.session_id === sessionId)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function InfoPanel({ session, onClose }: { session: Session; onClose: () => void }) {
   const conv = session.conversation ?? {};
+  const projects = useProjects();
+  const project = projects?.find((p) => p.id === session.project_id);
+  const chats = useChatsOf(session.id);
   const pct = conv.context && conv.context_window ? Math.min(100, (conv.context / conv.context_window) * 100) : 0;
   return (
     <aside class="sh-panel">
@@ -980,6 +1047,12 @@ function InfoPanel({ session, onClose }: { session: Session; onClose: () => void
         </button>
       </div>
       <dl>
+        {projects?.length ? (
+          <>
+            <dt>Project</dt>
+            <dd>{project ? <Link href="/projects">{project.name}</Link> : "none"}</dd>
+          </>
+        ) : null}
         <dt>Agent</dt>
         <dd>{agentLabel[session.agent] ?? session.agent}</dd>
         {conv.model && (
@@ -1017,6 +1090,16 @@ function InfoPanel({ session, onClose }: { session: Session; onClose: () => void
         )}
         <dt>Autonomous</dt>
         <dd>{session.autonomous ? "yes" : "no"}</dd>
+        {chats && chats.length > 0 && (
+          <>
+            <dt>Chats</dt>
+            <dd class="sh-panel-chats">
+              {chats.map((c) => (
+                <Link href={`/chats/${c.id}`}>{c.name}</Link>
+              ))}
+            </dd>
+          </>
+        )}
       </dl>
       <div style={{ marginTop: 16 }}>
         <RoutineList sessionId={session.id} />

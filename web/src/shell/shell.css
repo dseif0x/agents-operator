@@ -2887,6 +2887,32 @@ button.chat-file {
 }
 
 /* ---- projects ---- */
+.sh-project-row {
+  display: flex;
+  align-items: center;
+}
+
+.sh-project-row .sh-section {
+  flex: 1;
+  min-width: 0;
+}
+
+.sh-project-more {
+  width: 26px;
+  height: 26px;
+  margin-top: 6px;
+}
+
+.sh .sh-project-menu {
+  z-index: 60;
+}
+
+.sh-panel-chats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
 .sh-project-head .name {
   min-width: 0;
   overflow: hidden;

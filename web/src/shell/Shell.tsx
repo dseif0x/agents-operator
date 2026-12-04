@@ -1,6 +1,6 @@
 // The workspace, laid out like OpenBot: an icon rail, a sidebar of agents
 // and chats, and the open conversation with its tabs.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type Project, type Session, type User } from "../api";
 import { useProjects } from "../projects";
 import { Link, navigate, type Route } from "../router";
@@ -183,6 +183,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
   // Projects: one section each, then the agents and chats without one.
   // Without projects the sidebar is "Agents" and "Chats" as before.
   const projects = useProjects();
+  const [menu, setMenu] = useState<{ project: Project; anchor: HTMLElement } | null>(null);
   const sections = useMemo(
     () => (projects?.length ? projectSections(projects, sessions ?? [], chats ?? [], agents, chatList, q) : null),
     [projects, sessions, chats, agents, chatList, q],
@@ -239,7 +240,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
   } else if (route.path === "/projects") {
     content = <ProjectsPage sessions={sessions} chats={chats ?? []} projects={projects} />;
   } else if (route.path === "/chats/:id" || route.path === "/chats") {
-    content = <Chats key={route.params.id ?? "list"} user={props.user} onLogout={props.onLogout} chatId={route.params.id === "new" ? undefined : route.params.id} embedded creating={route.params.id === "new"} />;
+    content = <Chats key={(route.params.id ?? "list") + location.search} user={props.user} onLogout={props.onLogout} chatId={route.params.id === "new" ? undefined : route.params.id} embedded creating={route.params.id === "new"} />;
   } else {
     content = (
       <div class="sh-placeholder">
@@ -323,7 +324,8 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
                 <span class="grow" />
                 <Icon name={collapsed.needs ? "chevronRight" : "chevronDown"} size={14} />
               </button>
-              {!collapsed.needs && attention.map((s) => <AgentRow s={s} active={s.id === current?.id} />)}
+              {!collapsed.needs &&
+                attention.map((s) => <AgentRow s={s} active={s.id === current?.id} tag={projects?.length ? (projects.find((p) => p.id === s.project_id)?.name ?? "No project") : undefined} />)}
             </>
           )}
           {sections ? (
@@ -332,7 +334,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
                 const closed = !q && Boolean(collapsed[sec.key]);
                 return (
                   <>
-                    <ProjectHead sec={sec} closed={closed} onToggle={() => toggle(sec.key)} />
+                    <ProjectHead sec={sec} closed={closed} onToggle={() => toggle(sec.key)} onMenu={(anchor) => setMenu({ project: sec.project!, anchor })} />
                     {!closed && (
                       <>
                         {agentBlocks(sec.agents)}
@@ -351,6 +353,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
                 );
               })}
               {q && sections.length === 0 && <div class="sh-empty-list">Nothing matches.</div>}
+              {menu && <ProjectMenu {...menu} onClose={() => setMenu(null)} />}
             </>
           ) : (
             <>
@@ -501,8 +504,30 @@ function projectSections(projects: Project[], sessions: Session[], chats: Chat[]
   return out;
 }
 
-/** A project's header: collapsed, it says how much is inside and whether anything waits. */
-function ProjectHead({ sec, closed, onToggle }: { sec: Section; closed: boolean; onToggle: () => void }) {
+/**
+ * A project's header: a toggle (collapsed, it says how much is inside and
+ * whether anything waits) and, for a real project, a "…" for its menu.
+ * Section headers are buttons, so the "…" sits next to the toggle, not in it.
+ */
+function ProjectHead({ sec, closed, onToggle, onMenu }: { sec: Section; closed: boolean; onToggle: () => void; onMenu: (anchor: HTMLElement) => void }) {
+  return (
+    <div class="sh-project-row">
+      <ProjectToggle sec={sec} closed={closed} onToggle={onToggle} />
+      {sec.project && (
+        <button
+          class="sh-icon-btn sh-project-more"
+          title={`${sec.project.name}: more`}
+          aria-haspopup="menu"
+          onClick={(e) => onMenu(e.currentTarget as HTMLElement)}
+        >
+          <Icon name="more" size={15} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ProjectToggle({ sec, closed, onToggle }: { sec: Section; closed: boolean; onToggle: () => void }) {
   return (
     <button class="sh-section sh-project-head" onClick={onToggle} aria-expanded={!closed}>
       <span class="name">{sec.project?.name ?? "No project"}</span>
@@ -525,7 +550,86 @@ function ProjectHead({ sec, closed, onToggle }: { sec: Section; closed: boolean;
   );
 }
 
-function AgentRow({ s, active }: { s: Session; active: boolean }) {
+/**
+ * A project's menu. It is fixed over the list (inside the scrolling list it
+ * would be cut off) and closes on Escape, a click elsewhere, or when its
+ * button moves: the list or the page scrolls, or the window is resized.
+ * Other scrolling (a conversation following its agent) leaves it open.
+ */
+function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: HTMLElement; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const scrolled = (e: Event) => {
+      const t = e.target;
+      if (t === document || (t instanceof Node && t.contains(anchor))) onClose();
+    };
+    addEventListener("mousedown", away);
+    addEventListener("keydown", key);
+    addEventListener("scroll", scrolled, true);
+    addEventListener("resize", onClose);
+    return () => {
+      removeEventListener("mousedown", away);
+      removeEventListener("keydown", key);
+      removeEventListener("scroll", scrolled, true);
+      removeEventListener("resize", onClose);
+    };
+  }, []);
+  const { right: x, bottom: y } = anchor.getBoundingClientRect();
+  const go = (href: string) => {
+    onClose();
+    navigate(href);
+  };
+  const act = async (fn: () => Promise<unknown>) => {
+    onClose();
+    try {
+      await fn();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+  // Below the button, its right edge on the button's, kept on the screen.
+  const width = 220;
+  const left = Math.max(8, Math.min(x - width, innerWidth - width - 8));
+  const top = Math.min(y + 4, innerHeight - 180);
+  return (
+    <div class="sh-menu sh-project-menu" role="menu" ref={ref} style={{ position: "fixed", left: `${left}px`, top: `${top}px`, right: "auto", width: `${width}px` }}>
+      <button onClick={() => go(`/new?project=${project.id}`)}>
+        <Icon name="plus" size={16} /> New agent here
+      </button>
+      <button onClick={() => go(`/chats/new?project=${project.id}`)}>
+        <Icon name="chats" size={16} /> New chat here
+      </button>
+      <button
+        onClick={() =>
+          act(async () => {
+            const name = prompt("Rename the project:", project.name);
+            if (name?.trim() && name.trim() !== project.name) await api.renameProject(project.id, name.trim());
+          })
+        }
+      >
+        <Icon name="pencil" size={16} /> Rename
+      </button>
+      <hr />
+      <button
+        class="danger"
+        onClick={() =>
+          act(async () => {
+            if (!confirm(`Dissolve ${project.name}? Its agents and chats stay, without a project.`)) return;
+            await api.deleteProject(project.id);
+          })
+        }
+      >
+        <Icon name="x" size={16} /> Dissolve project
+      </button>
+    </div>
+  );
+}
+
+function AgentRow({ s, active, tag }: { s: Session; active: boolean; tag?: string }) {
   const status = agentStatus(s);
   const line = agentLine(s);
   return (
@@ -534,7 +638,7 @@ function AgentRow({ s, active }: { s: Session; active: boolean }) {
       <div class="sh-row-body">
         <div class="sh-row-top">
           <span class="sh-row-name">{s.name}</span>
-          <span class="sh-tag">{roleTag(s)}</span>
+          <span class="sh-tag">{tag ?? roleTag(s)}</span>
           <span class="sh-row-time">{shortTime(lastActive(s))}</span>
         </div>
         <div class="sh-row-sub">
