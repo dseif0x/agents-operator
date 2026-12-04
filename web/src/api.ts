@@ -56,6 +56,8 @@ export interface Session {
   handle: string;
   /** Directory under /workspace the agent starts in; "" = /workspace. Fixed at creation. */
   work_dir: string;
+  /** The family of a duplicate: the id of the first agent it was copied from (that agent may be gone). Null for an agent that is no copy. */
+  origin_id: string | null;
   /** OpenCode only: agent definition (Markdown with front matter) started with --agent. */
   agent_definition: string;
   /** What kubectl in the pod may do: nothing, read the cluster, also write in k8s_namespaces, or own a sandbox cluster. */
@@ -456,6 +458,9 @@ export const api = {
   createSession: (req: CreateSessionRequest) => request<Session>("POST", "/sessions", req),
   /** Replace a stopped session's settings; same body as create. */
   updateSession: (id: string, req: CreateSessionRequest) => request<Session>("PATCH", `/sessions/${id}`, req),
+  /** A new session with the settings of an existing one; the hub copies them, env included. Empty name: the next free number. */
+  duplicateSession: (id: string, req: { name?: string; memories?: boolean } = {}) =>
+    request<Session>("POST", `/sessions/${id}/duplicate`, req),
   deleteSession: (id: string) => request<Session>("DELETE", `/sessions/${id}`),
   startSession: (id: string) => request<Session>("POST", `/sessions/${id}/start`),
   stopSession: (id: string) => request<Session>("POST", `/sessions/${id}/stop`),

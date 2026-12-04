@@ -11,7 +11,7 @@ import { Avatar } from "./Avatar";
 import { Icon } from "./icons";
 import { AgentChat } from "./AgentChat";
 import { RoutinesPage } from "./Routines";
-import { agentLine, agentStatus, lastActive, needsYou, roleTag, shortTime } from "./format";
+import { agentLine, agentStatus, families, lastActive, needsYou, roleTag, shortTime } from "./format";
 import "./shell.css";
 
 const TABS_KEY = "agents-operator.tabs";
@@ -295,9 +295,17 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
                   No agents yet. <Link href="/new">Create one</Link>: it gets its own workspace, and you talk to it here.
                 </div>
               )}
-              {agents.map((s) => (
-                <AgentRow s={s} active={s.id === current?.id} />
-              ))}
+              {families(agents).map((f) =>
+                f.length === 1 ? (
+                  <AgentRow key={f[0].id} s={f[0]} active={f[0].id === current?.id} />
+                ) : (
+                  <div key={f[0].origin_id || f[0].id} class="sh-family">
+                    {f.map((s) => (
+                      <AgentRow key={s.id} s={s} active={s.id === current?.id} />
+                    ))}
+                  </div>
+                ),
+              )}
             </>
           )}
           <button class="sh-section" onClick={() => toggle("chats")}>

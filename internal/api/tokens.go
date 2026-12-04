@@ -267,6 +267,7 @@ var tokenRoutes = map[string]tokenAccess{
 	// A token that is not restricted also manages sessions, chats and
 	// routines as its user does.
 	"POST /api/v1/sessions":                          tokenUser,
+	"POST /api/v1/sessions/{id}/duplicate":           tokenUser,
 	"PATCH /api/v1/sessions/{id}":                    tokenUser,
 	"DELETE /api/v1/sessions/{id}":                   tokenUser,
 	"POST /api/v1/sessions/{id}/restart":             tokenUser,
@@ -364,9 +365,20 @@ func (s *Server) tokenGate(authed *http.ServeMux) http.Handler {
 func (s *Server) sessionView(r *http.Request, sess *store.Session) session.View {
 	v := s.Sessions.View(sess)
 	if restricted(r) {
-		v.Env = map[string]string{}
+		restrictView(principal(r).Token, &v)
 	}
 	return v
+}
+
+// restrictView trims a session's view for a token restricted to sessions:
+// no environment, and the duplicate family only when its origin is one of
+// the token's sessions too (any other id names a session it must not know
+// of).
+func restrictView(t *store.APIToken, v *session.View) {
+	v.Env = map[string]string{}
+	if v.OriginID != nil && !slices.Contains(t.Sessions, *v.OriginID) {
+		v.OriginID = nil
+	}
 }
 
 // tokenEvent is ev as a token restricted to sessions may see it: the
@@ -383,7 +395,7 @@ func tokenEvent(t *store.APIToken, ev session.Event) (session.Event, bool) {
 	}
 	if ev.Session != nil {
 		v := *ev.Session
-		v.Env = map[string]string{}
+		restrictView(t, &v)
 		ev.Session = &v
 	}
 	return ev, true

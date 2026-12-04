@@ -67,6 +67,23 @@ export function agentLine(s: Session): string {
   return s.tail?.trim() || (s.interface === "conversation" ? "Ready" : "Terminal");
 }
 
+/**
+ * The list in blocks of one family each (an agent and its duplicates, by
+ * origin_id), in the order of the list: a block stands where its first
+ * member does, its members keep their order. For a list sorted by activity
+ * that sorts the blocks by their most recent member.
+ */
+export function families(list: Session[]): Session[][] {
+  const blocks = new Map<string, Session[]>();
+  for (const s of list) {
+    const key = s.origin_id || s.id;
+    const block = blocks.get(key);
+    if (block) block.push(s);
+    else blocks.set(key, [s]);
+  }
+  return [...blocks.values()];
+}
+
 /** When the agent last did something, for sorting and the row time. */
 export function lastActive(s: Session): string {
   return s.conversation?.turn_since || s.conversation?.last_turn_at || s.activity?.since || s.last_output_at || s.updated_at || s.created_at;

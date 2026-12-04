@@ -180,6 +180,9 @@ type CreateRequest struct {
 	// absent keeps the current lists.
 	MCPServers *[]string `json:"mcp_servers"`
 	Skills     *[]string `json:"skills"`
+
+	// origin is the new session's OriginID; only Duplicate sets it.
+	origin string
 }
 
 // MaxK8sNamespaces caps the namespaces a session may write to.
@@ -616,7 +619,7 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 		NodeSelector: req.NodeSelector, Tolerations: req.Tolerations, Env: req.Env, Autonomous: autonomous,
 		NoGitCredentials: noGit, NoNotifications: noNotifications, Egress: req.Egress, Persona: req.Persona, AgentDefinition: req.AgentDefinition, K8sAccess: req.K8sAccess, K8sNamespaces: req.K8sNamespaces,
 		AIAccount: aiAccount, ContextCompression: compression, Interface: iface, State: store.StateCreating,
-		MCPServers: mcpServers, Skills: skills,
+		MCPServers: mcpServers, Skills: skills, OriginID: req.origin,
 	}
 	// One repository: the agent starts in it, so its CLI loads the
 	// repository's own settings, instructions and skills right away. Decided
@@ -1322,6 +1325,9 @@ type View struct {
 	// WorkDir is the directory under /workspace the agent starts in; empty
 	// is /workspace itself. Fixed at creation.
 	WorkDir string `json:"work_dir"`
+	// OriginID groups duplicates (store.Session.OriginID); null for a
+	// session that is not a copy.
+	OriginID *string `json:"origin_id"`
 	// SandboxNamespace and SandboxHost describe the session's sandbox
 	// cluster (sandbox mode only): its host namespace and the DNS name its
 	// Ingress hosts go under.
@@ -1359,6 +1365,10 @@ func (s *Service) View(sess *store.Session) View {
 	if v.K8sAccess == store.K8sAccessSandbox && s.Defaults.K8sSandbox {
 		v.SandboxNamespace = reconcile.SandboxNamespace(sess.ID, s.Defaults.Sandbox)
 		v.SandboxHost = reconcile.SandboxHost(sess, s.Defaults.Sandbox)
+	}
+	if sess.OriginID != "" {
+		origin := sess.OriginID
+		v.OriginID = &origin
 	}
 	if v.Repos == nil {
 		v.Repos = []store.Repo{}
