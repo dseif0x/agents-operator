@@ -15,6 +15,7 @@ type Memory struct {
 	mu          sync.Mutex
 	users       map[string]*User
 	sessions    map[string]*Session
+	projects    map[string]*Project
 	credentials map[string]map[string]*Credential
 	accounts    []*Account
 	profiles    map[string]*Profile
@@ -35,6 +36,7 @@ func NewMemory() *Memory {
 	return &Memory{
 		users:       map[string]*User{},
 		sessions:    map[string]*Session{},
+		projects:    map[string]*Project{},
 		credentials: map[string]map[string]*Credential{},
 		profiles:    map[string]*Profile{},
 		chat:        newMemChatData(),
@@ -163,6 +165,9 @@ func (r memSessions) Create(_ context.Context, s *Session) error {
 	}
 	if s.Handle != "" && r.handleTaken(s.OwnerID, s.Handle) {
 		return ErrConflict
+	}
+	if !r.m.ownProject(s.OwnerID, s.ProjectID) {
+		return ErrNotFound
 	}
 	now := time.Now()
 	s.CreatedAt, s.UpdatedAt = now, now

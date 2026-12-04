@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { api, type Account, type K8sAccess, type CreateSessionRequest, type GitHubRepo, type Repo, type Session, type SessionDefaults, type Skill, type Toleration, type User } from "../api";
 import { Nav } from "../components/Nav";
+import { ProjectSelect } from "../components/ProjectSelect";
 import { Link, navigate } from "../router";
 
 /** The account kinds Claude Code and Codex sessions sign in with (one each). */
@@ -91,6 +92,10 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
   const [agents, setAgents] = useState<string[]>(["claude", "opencode", "codex", "shell"]);
   const [name, setName] = useState("");
   const [agent, setAgent] = useState("claude");
+  // A new agent from a project's menu comes with ?project=<id>. In the
+  // settings the project moves with its own request (no restart).
+  const [project, setProject] = useState(() => (editing ? "" : new URLSearchParams(location.search).get("project") || ""));
+  const [loadedProject, setLoadedProject] = useState("");
   const [repos, setRepos] = useState("");
   // Where the agent starts under /workspace; fixed when the session is created.
   const [workDir, setWorkDir] = useState("");
@@ -169,6 +174,8 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
       .then((s: Session) => {
         setName(s.name);
         setAgent(s.agent);
+        setProject(s.project_id || "");
+        setLoadedProject(s.project_id || "");
         setRepos(s.repos.map((r) => [r.url, r.branch, r.path].filter(Boolean).join(" ")).join("\n"));
         setWorkDir(s.work_dir || "");
         setImageTag(s.image_tag);
@@ -299,7 +306,12 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
     }
     if (Object.keys(sel.values).length) req.node_selector = sel.values;
     if (tol.tolerations.length) req.tolerations = tol.tolerations;
+    if (!props.edit && project) req.project_id = project;
     try {
+      if (props.edit && project !== loadedProject) {
+        await api.setSessionProject(props.edit, project);
+        setLoadedProject(project);
+      }
       const s = props.edit ? await api.updateSession(props.edit, req) : await api.createSession(req);
       if (props.edit && (s.state === "running" || s.state === "creating")) {
         setRestartPrompt(s.id);
@@ -372,6 +384,10 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
               ))}
             </select>
           </div>
+        </div>
+        <div>
+          <label for="project">Project</label>
+          <ProjectSelect id="project" value={project} onChange={setProject} />
         </div>
         <AccountChoice agent={agent} accounts={accounts} defaults={accountDefaults} value={aiAccount} onChange={setAIAccount} />
         {gh?.configured && (

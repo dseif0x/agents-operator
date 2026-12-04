@@ -253,6 +253,9 @@ type Session struct {
 	// copies share one. Empty for a session that is not a copy. Set once,
 	// never updated, and kept when the session it names is deleted.
 	OriginID string
+	// ProjectID is the owner's project the session is listed in; empty for
+	// none. Only SetProject changes it, never Update.
+	ProjectID string
 	// AgentDefinition is an OpenClaude agent definition (Markdown with
 	// front matter, see internal/agentdef) the session starts with --agent.
 	AgentDefinition string
@@ -321,6 +324,10 @@ type Sessions interface {
 	CountByState(ctx context.Context) (map[string]int, error)
 	// SetConversation replaces the conversation summary.
 	SetConversation(ctx context.Context, id string, conv json.RawMessage) error
+	// SetProject moves a session into one of its owner's projects ("" takes
+	// it out) and returns the updated row. ErrNotFound when the session does
+	// not exist or the project is not its owner's.
+	SetProject(ctx context.Context, id, projectID string) (*Session, error)
 }
 
 // Credentials is the legacy user_credentials aggregate, kept for the
@@ -393,6 +400,7 @@ type Store interface {
 	Accounts() Accounts
 	Profiles() Profiles
 	Chats() Chats
+	Projects() Projects
 	Conversations() Conversations
 	Routines() Routines
 	Memories() Memories

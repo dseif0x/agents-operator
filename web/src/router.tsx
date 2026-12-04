@@ -15,9 +15,13 @@ export function navigate(path: string, replace = false) {
 }
 
 export function useRoute(): Route {
-  const [path, setPath] = useState(location.pathname);
+  // The query too, so that /new?project=a → /new is a change for whoever
+  // reads it from location.search (the forms' presets); matching uses the
+  // path alone.
+  const [url, setUrl] = useState(location.pathname + location.search);
+  const path = url.split("?")[0];
   useEffect(() => {
-    const update = () => setPath(location.pathname);
+    const update = () => setUrl(location.pathname + location.search);
     listeners.add(update);
     addEventListener("popstate", update);
     return () => {
@@ -35,6 +39,7 @@ function match(path: string): Route {
   if (parts[0] === "account") return { path: "/account", params: {} };
   if (parts[0] === "new") return { path: "/new", params: {} };
   if (parts[0] === "routines") return { path: "/routines", params: {} };
+  if (parts[0] === "projects") return { path: "/projects", params: {} };
   if (parts[0] === "chats" && parts[1]) return { path: "/chats/:id", params: { id: parts[1] } };
   if (parts[0] === "chats") return { path: "/chats", params: {} };
   if (parts[0] === "sessions" && parts[1] && parts[2] === "edit") return { path: "/sessions/:id/edit", params: { id: parts[1] } };

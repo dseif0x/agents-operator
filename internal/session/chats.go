@@ -120,6 +120,8 @@ type ChatView struct {
 	// Notifications: whether the hub sends push notifications about what
 	// agents write in the chat.
 	Notifications bool `json:"notifications"`
+	// ProjectID is the project the chat is listed in; null for none.
+	ProjectID *string `json:"project_id"`
 }
 
 // MemberView is a session in a chat.
@@ -182,6 +184,10 @@ type ChatInput struct {
 	// Notifications false sends no push notifications about the chat's
 	// messages. Default true; on a change, absent keeps the current value.
 	Notifications *bool `json:"notifications"`
+	// ProjectID puts the chat into one of the owner's projects; "" takes it
+	// out. On a change, absent keeps the current one. Members may come from
+	// any project.
+	ProjectID *string `json:"project_id"`
 }
 
 // ChatFile is a file (an image or anything else) posted with a message.
@@ -226,13 +232,18 @@ func (s *Service) CreateChat(ctx context.Context, owner *store.User, in ChatInpu
 			return nil, err
 		}
 	}
+	if in.ProjectID != nil {
+		if c.ProjectID, err = s.checkProject(ctx, owner.ID, *in.ProjectID); err != nil {
+			return nil, err
+		}
+	}
 	for _, sid := range in.Members {
 		if _, err := s.Get(ctx, owner.ID, sid); err != nil {
 			return nil, &ValidationError{"member " + sid + " is not one of your sessions"}
 		}
 	}
 	if err := s.Store.Chats().Create(ctx, c); err != nil {
-		return nil, err
+		return nil, s.projectErr(ctx, owner.ID, c.ProjectID, err)
 	}
 	for _, sid := range in.Members {
 		if err := s.Store.Chats().AddMember(ctx, c.ID, sid); err != nil && !errors.Is(err, store.ErrConflict) {
@@ -250,12 +261,18 @@ func cleanDescription(d string) (string, error) {
 	return d, nil
 }
 
-// UpdateChat renames a chat, changes its description, mutes it or turns
-// its notifications on or off.
+// UpdateChat renames a chat, changes its description, mutes it, turns
+// its notifications on or off or moves it to another project.
 func (s *Service) UpdateChat(ctx context.Context, owner *store.User, id string, in ChatInput) (*ChatView, error) {
 	c, err := s.ownChat(ctx, owner, id)
 	if err != nil {
 		return nil, err
+	}
+	project := c.ProjectID
+	if in.ProjectID != nil {
+		if project, err = s.checkProject(ctx, owner.ID, *in.ProjectID); err != nil {
+			return nil, err
+		}
 	}
 	if in.Name != nil {
 		if c.Name, err = cleanChatName(*in.Name); err != nil {
@@ -273,6 +290,14 @@ func (s *Service) UpdateChat(ctx context.Context, owner *store.User, id string, 
 	}
 	if in.Notifications != nil {
 		c.NoNotifications = !*in.Notifications
+	}
+	// The move first: when the project went in the meantime, nothing of
+	// the change is saved.
+	if project != c.ProjectID {
+		if err := s.Store.Chats().SetProject(ctx, c.ID, project); err != nil {
+			return nil, s.projectErr(ctx, owner.ID, project, err)
+		}
+		c.ProjectID = project
 	}
 	if err := s.Store.Chats().Update(ctx, c); err != nil {
 		return nil, err
@@ -377,6 +402,10 @@ func (s *Service) GetChat(ctx context.Context, owner *store.User, id string) (*C
 func (s *Service) chatView(ctx context.Context, owner *store.User, c *store.Chat) (*ChatView, error) {
 	v := &ChatView{ID: c.ID, Name: c.Name, Description: c.Description, Muted: c.Muted, Notifications: !c.NoNotifications, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		Members: []MemberView{}, membersBy: map[string]int{}}
+	if c.ProjectID != "" {
+		project := c.ProjectID
+		v.ProjectID = &project
+	}
 	members, err := s.Store.Chats().Members(ctx, c.ID)
 	if err != nil {
 		return nil, err

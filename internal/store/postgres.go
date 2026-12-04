@@ -208,21 +208,24 @@ const sessionCols = `id, owner_id, name, agent, repos, image_tag, pvc_size, stor
 	resources, node_selector, tolerations, env, autonomous, state, state_reason, generation,
 	created_at, updated_at, last_attached_at, last_output_at, deleted_at, no_git_credentials, egress,
 	persona, agent_definition, ai_account, handle, context_compression, interface, conversation, mcp_servers, skills, work_dir,
-	no_notifications, origin_id`
+	no_notifications, origin_id, project_id`
 
 func scanSession(row pgx.Row) (*Session, error) {
 	var s Session
-	var origin *string
+	var origin, project *string
 	err := row.Scan(&s.ID, &s.OwnerID, &s.Name, &s.Agent, &s.Repos, &s.ImageTag, &s.PVCSize, &s.StorageClass, &s.RuntimeClass, &s.K8sAccess, &s.K8sNamespaces,
 		&s.Resources, &s.NodeSelector, &s.Tolerations, &s.Env, &s.Autonomous, &s.State, &s.StateReason, &s.Generation,
 		&s.CreatedAt, &s.UpdatedAt, &s.LastAttachedAt, &s.LastOutputAt, &s.DeletedAt, &s.NoGitCredentials, &s.Egress,
 		&s.Persona, &s.AgentDefinition, &s.AIAccount, &s.Handle, &s.ContextCompression, &s.Interface, &s.Conversation, &s.MCPServers, &s.Skills, &s.WorkDir,
-		&s.NoNotifications, &origin)
+		&s.NoNotifications, &origin, &project)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	if origin != nil {
 		s.OriginID = *origin
+	}
+	if project != nil {
+		s.ProjectID = *project
 	}
 	return &s, nil
 }
@@ -273,13 +276,13 @@ func (r pgSessions) Create(ctx context.Context, s *Session) error {
 	normaliseK8s(s)
 	normaliseInterface(s)
 	_, err := r.pool.Exec(ctx, `INSERT INTO sessions (`+sessionCols+`) VALUES
-		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38)`,
+		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39)`,
 		s.ID, s.OwnerID, s.Name, s.Agent, s.Repos, s.ImageTag, s.PVCSize, s.StorageClass, s.RuntimeClass, s.K8sAccess, s.K8sNamespaces,
 		s.Resources, s.NodeSelector, s.Tolerations, s.Env, s.Autonomous, s.State, s.StateReason, s.Generation,
 		s.CreatedAt, s.UpdatedAt, s.LastAttachedAt, s.LastOutputAt, s.DeletedAt, s.NoGitCredentials, s.Egress,
 		s.Persona, s.AgentDefinition, s.AIAccount, s.Handle, s.ContextCompression, s.Interface, s.Conversation, s.MCPServers, s.Skills, s.WorkDir,
-		s.NoNotifications, nullable(s.OriginID))
-	return mapErr(err)
+		s.NoNotifications, nullable(s.OriginID), nullable(s.ProjectID))
+	return mapProjectErr(err)
 }
 
 func (r pgSessions) Get(ctx context.Context, id string) (*Session, error) {

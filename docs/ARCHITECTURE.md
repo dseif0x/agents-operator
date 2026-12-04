@@ -17,7 +17,7 @@ agents-operator is a self-hosted mission control for AI coding agents. Every ses
 | --- | --- | --- |
 | **hub** (`cmd/agents-operator`) | Deployment, 1 replica, distroless, leader Lease for rolling updates | REST API, SSE feed, WebSocket terminal proxy, reconciler (leader only), embedded SPA |
 | **agent-runner** (`cmd/agent-runner`) | PID 1 in every session pod (under tini) | The PTY, the 2 MiB scrollback ring buffer, the runner WebSocket on `:7681`, the loopback hook endpoint on `127.0.0.1:7682` that turns Claude Code's hook events into the session's activity |
-| **Postgres** | Bitnami subchart or external | users, sessions, session_events, accounts, user_profiles, api_tokens, chats (members, messages, images, deliveries, read markers) |
+| **Postgres** | Bitnami subchart or external | users, sessions, session_events, accounts, user_profiles, api_tokens, projects, chats (members, messages, images, deliveries, read markers) |
 
 The browser only talks to the hub. The hub reaches runners by pod IP on the cluster network and is the only component that calls the Kubernetes API. Session pods have no Kubernetes identity at all (`automountServiceAccountToken: false`).
 
@@ -106,6 +106,10 @@ The owner groups sessions into chats (`docs/design/agent-chats.md`). Each sessio
 - **Agents** answer through `agent-runner mcp` (tools `chats_list`, `chat_info`, `chat_read`, `chat_send`), registered with every agent CLI; context such as the description and the members' personas is fetched with `chat_info`, not pushed with every message.
 - **Files** are stored in Postgres (`chat_attachments`, up to 5 per message, 10 MiB each, 2 GiB per owner) with their sniffed type and a cleaned name. Images (PNG, JPEG, GIF, WebP) are shown inline; every other file is only ever served as a download (`application/octet-stream`, `Content-Disposition: attachment`), so an uploaded page or script is never rendered from the hub's origin. All are served with `nosniff` and a sandboxing CSP. Agents receive them as files under `~/chats/` and send them as paths in the workspace.
 - **UI** (`web/src/pages/Chats.tsx`): chat list, Markdown messages rendered with marked and sanitized with DOMPurify (no raw HTML, http(s)/mailto/in-page links only, no Markdown images), mention chips with session names, replies, image upload by paste/drop/picker, `@` autocomplete over names and handles, and an info panel. Live updates come over the session SSE stream (`chat`, `chat_message` events).
+
+## Projects
+
+Projects are folders for an owner's sessions and chats (`docs/design/projects.md`): a `projects` table (name unique per owner, case-insensitive) and a nullable `project_id` on `sessions` and `chats`, with two foreign keys: `project_id` → `projects(id)` `ON DELETE SET NULL`, so dissolving a project leaves its agents and chats without one, and `(project_id, owner_id)` → `projects(id, owner_id)` (checked at commit), so a row only points at a project of its own owner. A session or chat is created in a project (`project_id` in `POST /sessions` and `POST /chats`; a duplicate keeps its source's), a chat is moved with `PATCH /chats/{id}`, and a session with `PUT /sessions/{id}/project`, which changes nothing else: the session `PATCH` is a full replacement of the settings and ignores `project_id`, so an open settings form cannot undo a move. Projects are listed, created, renamed and dissolved under `/api/v1/projects`; a `project` event announces each change (without `project` when one was dissolved; clients then clear `project_id` themselves, since there is no event per row). The sidebar shows one collapsible section per project, alphabetically, and "No project"; without projects it is "Agents" and "Chats" as before. `/projects` is an overview with one card per project.
 
 ## Conversations
 

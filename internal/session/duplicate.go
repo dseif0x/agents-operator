@@ -33,7 +33,8 @@ type DuplicateRequest struct {
 // the stored row, so nothing of it (environment values included) passes
 // through the client. Account, MCP server and skill references the owner
 // has deleted since are dropped, as a start of the source ignores them.
-// The copy joins the source's family (store.Session.OriginID).
+// The copy joins the source's family (store.Session.OriginID) and its
+// project.
 //
 // Not copied: the workspace and the conversation (the new session clones
 // its repositories into an empty volume), the model picked in the
@@ -119,6 +120,7 @@ func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Se
 		AIAccount:          &aiAccount,
 		MCPServers:         &mcpServers,
 		Skills:             &skills,
+		ProjectID:          src.ProjectID,
 	}, nil
 }
 

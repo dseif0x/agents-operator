@@ -9,6 +9,7 @@ const paths: Record<string, JSX.Element> = {
     </>
   ),
   plus: <path d="M5 12h14M12 5v14" />,
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   x: <path d="M18 6 6 18M6 6l12 12" />,
   arrowUp: <path d="m5 12 7-7 7 7M12 19V5" />,
   stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />,

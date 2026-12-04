@@ -180,6 +180,10 @@ type CreateRequest struct {
 	// absent keeps the current lists.
 	MCPServers *[]string `json:"mcp_servers"`
 	Skills     *[]string `json:"skills"`
+	// ProjectID puts a new session into one of the owner's projects. An
+	// edit ignores it: PUT /sessions/{id}/project moves a session, so an
+	// open settings form cannot undo a move made in the meantime.
+	ProjectID string `json:"project_id"`
 
 	// origin is the new session's OriginID; only Duplicate sets it.
 	origin string
@@ -579,6 +583,10 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 	if err := s.checkSandboxHost(ctx, "", req); err != nil {
 		return nil, err
 	}
+	projectID, err := s.checkProject(ctx, owner.ID, req.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	aiAccount := ""
 	if req.AIAccount != nil {
 		aiAccount = *req.AIAccount
@@ -619,7 +627,7 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 		NodeSelector: req.NodeSelector, Tolerations: req.Tolerations, Env: req.Env, Autonomous: autonomous,
 		NoGitCredentials: noGit, NoNotifications: noNotifications, Egress: req.Egress, Persona: req.Persona, AgentDefinition: req.AgentDefinition, K8sAccess: req.K8sAccess, K8sNamespaces: req.K8sNamespaces,
 		AIAccount: aiAccount, ContextCompression: compression, Interface: iface, State: store.StateCreating,
-		MCPServers: mcpServers, Skills: skills, OriginID: req.origin,
+		MCPServers: mcpServers, Skills: skills, OriginID: req.origin, ProjectID: projectID,
 	}
 	// One repository: the agent starts in it, so its CLI loads the
 	// repository's own settings, instructions and skills right away. Decided
@@ -640,7 +648,7 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, s.projectErr(ctx, owner.ID, projectID, err)
 		}
 		break
 	}
@@ -1328,6 +1336,8 @@ type View struct {
 	// OriginID groups duplicates (store.Session.OriginID); null for a
 	// session that is not a copy.
 	OriginID *string `json:"origin_id"`
+	// ProjectID is the project the session is listed in; null for none.
+	ProjectID *string `json:"project_id"`
 	// SandboxNamespace and SandboxHost describe the session's sandbox
 	// cluster (sandbox mode only): its host namespace and the DNS name its
 	// Ingress hosts go under.
@@ -1369,6 +1379,10 @@ func (s *Service) View(sess *store.Session) View {
 	if sess.OriginID != "" {
 		origin := sess.OriginID
 		v.OriginID = &origin
+	}
+	if sess.ProjectID != "" {
+		project := sess.ProjectID
+		v.ProjectID = &project
 	}
 	if v.Repos == nil {
 		v.Repos = []store.Repo{}

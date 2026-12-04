@@ -9,13 +9,16 @@ import (
 // Event is what the SSE endpoint streams to the UI.
 type Event struct {
 	// Type is "session" (changed), "deleted", "chat" (a chat changed;
-	// Chat is nil when it was deleted) or "chat_message" (a new message, or
-	// its delivery state changed).
+	// Chat is nil when it was deleted), "chat_message" (a new message, or
+	// its delivery state changed) or "project" (a project was created or
+	// renamed; Project is nil when it was deleted, and then its sessions
+	// and chats have no project any more).
 	Type    string       `json:"type"`
 	ID      string       `json:"id"`
 	Session *View        `json:"session,omitempty"`
 	Chat    *ChatView    `json:"chat,omitempty"`
 	Message *MessageView `json:"message,omitempty"`
+	Project *ProjectView `json:"project,omitempty"`
 	// Item is a conversation item that changed (type "item"; ID is the
 	// session). Status "deleted" means it is gone.
 	Item *store.ConvItem `json:"item,omitempty"`
