@@ -154,6 +154,16 @@ func run() error {
 			Speech: cfg.Speech.Enabled(),
 		},
 	}
+	// Plugins from the configuration (docs/PLUGINS.md).
+	{
+		declared := make([]session.DeclaredPlugin, 0, len(cfg.Plugins))
+		for _, pc := range cfg.Plugins {
+			declared = append(declared, session.DeclaredPlugin{ID: pc.ID, Name: pc.Name, Owner: pc.Owner, Token: pc.Token})
+		}
+		if err := svc.SyncDeclaredPlugins(ctx, declared); err != nil {
+			log.Error("setting up the configured plugins failed", "err", err)
+		}
+	}
 	// Sessions created before handles existed get one.
 	if err := svc.BackfillHandles(ctx); err != nil {
 		log.Error("giving sessions handles failed", "err", err)

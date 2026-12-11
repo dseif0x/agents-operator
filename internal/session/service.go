@@ -1228,6 +1228,7 @@ func (s *Service) PollOnce(ctx context.Context) {
 		if s.leading() {
 			ul.Ensure(ctx, all)
 			s.RunDueRoutines(ctx)
+			s.RunDuePluginBatches(ctx)
 		} else {
 			ul.CloseAll()
 		}

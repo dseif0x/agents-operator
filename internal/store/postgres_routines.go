@@ -14,12 +14,12 @@ func (p *Postgres) Routines() Routines { return pgRoutines{p.pool} }
 type pgRoutines struct{ pool *pgxpool.Pool }
 
 const routineCols = `id, owner_id, COALESCE(session_id::text, ''), COALESCE(chat_id::text, ''), name, instruction, trigger, schedule, enabled,
-	webhook_secret, event_type, filters, next_run_at, last_run_at, created_at, updated_at`
+	webhook_secret, event_type, filters, COALESCE(plugin_id::text, ''), batch_seconds, next_run_at, last_run_at, created_at, updated_at`
 
 func scanRoutine(row pgx.Row) (*Routine, error) {
 	var r Routine
 	if err := row.Scan(&r.ID, &r.OwnerID, &r.SessionID, &r.ChatID, &r.Name, &r.Instruction, &r.Trigger, &r.Schedule, &r.Enabled,
-		&r.WebhookSecret, &r.EventType, &r.Filters, &r.NextRunAt, &r.LastRunAt, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.WebhookSecret, &r.EventType, &r.Filters, &r.PluginID, &r.BatchSeconds, &r.NextRunAt, &r.LastRunAt, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -62,16 +62,16 @@ func (s pgRoutines) Create(ctx context.Context, r *Routine) error {
 		r.ID = NewID()
 	}
 	normaliseRoutine(r)
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO routines (id, owner_id, session_id, chat_id, name, instruction, trigger, schedule, enabled, webhook_secret, event_type, filters, next_run_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING created_at, updated_at`,
-		r.ID, r.OwnerID, nullID(r.SessionID), nullID(r.ChatID), r.Name, r.Instruction, r.Trigger, r.Schedule, r.Enabled, r.WebhookSecret, r.EventType, r.Filters, r.NextRunAt).
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO routines (id, owner_id, session_id, chat_id, name, instruction, trigger, schedule, enabled, webhook_secret, event_type, filters, plugin_id, batch_seconds, next_run_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING created_at, updated_at`,
+		r.ID, r.OwnerID, nullID(r.SessionID), nullID(r.ChatID), r.Name, r.Instruction, r.Trigger, r.Schedule, r.Enabled, r.WebhookSecret, r.EventType, r.Filters, nullID(r.PluginID), r.BatchSeconds, r.NextRunAt).
 		Scan(&r.CreatedAt, &r.UpdatedAt))
 }
 
 func (s pgRoutines) Update(ctx context.Context, r *Routine) error {
 	normaliseRoutine(r)
-	tag, err := s.pool.Exec(ctx, `UPDATE routines SET name=$2, instruction=$3, trigger=$4, schedule=$5, enabled=$6, webhook_secret=$7, event_type=$8, filters=$9, next_run_at=$10, updated_at=now() WHERE id=$1`,
-		r.ID, r.Name, r.Instruction, r.Trigger, r.Schedule, r.Enabled, r.WebhookSecret, r.EventType, r.Filters, r.NextRunAt)
+	tag, err := s.pool.Exec(ctx, `UPDATE routines SET name=$2, instruction=$3, trigger=$4, schedule=$5, enabled=$6, webhook_secret=$7, event_type=$8, filters=$9, next_run_at=$10, plugin_id=$11, batch_seconds=$12, updated_at=now() WHERE id=$1`,
+		r.ID, r.Name, r.Instruction, r.Trigger, r.Schedule, r.Enabled, r.WebhookSecret, r.EventType, r.Filters, r.NextRunAt, nullID(r.PluginID), r.BatchSeconds)
 	if err != nil {
 		return mapErr(err)
 	}

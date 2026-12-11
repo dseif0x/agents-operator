@@ -26,6 +26,7 @@ type Memory struct {
 	skills      *memSkillData
 	push        *memPushData
 	tokens      *memTokenData
+	plugins     *memPluginData
 	events      map[string][]*Event
 	usage       map[string]map[string]int
 	nextEvent   int64

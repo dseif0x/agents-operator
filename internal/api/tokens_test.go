@@ -640,7 +640,8 @@ func TestUnrestrictedToken(t *testing.T) {
 // so a new route fails this test until someone decided which it is.
 func TestTokenRoutes(t *testing.T) {
 	// Not behind the login at all.
-	public := []string{"POST /api/v1/auth/login", "POST /api/v1/auth/logout", "POST /api/v1/hooks/{id}"}
+	public := []string{"POST /api/v1/auth/login", "POST /api/v1/auth/logout", "POST /api/v1/hooks/{id}",
+		"PUT /api/v1/plugin/manifest", "POST /api/v1/plugin/events", "GET /api/v1/plugin/self"}
 	browserOnly := []string{
 		"GET /api/v1/me/tokens", "POST /api/v1/me/tokens", "DELETE /api/v1/me/tokens/{id}",
 		"POST /api/v1/me/accounts", "PUT /api/v1/me/accounts/{id}", "DELETE /api/v1/me/accounts/{id}",
@@ -652,6 +653,7 @@ func TestTokenRoutes(t *testing.T) {
 		"GET /api/v1/push/key", "POST /api/v1/push/subscriptions", "DELETE /api/v1/push/subscriptions", "POST /api/v1/push/test",
 		"POST /api/v1/presence",
 		"POST /api/v1/speech/transcriptions",
+		"POST /api/v1/plugins", "PATCH /api/v1/plugins/{id}", "DELETE /api/v1/plugins/{id}", "POST /api/v1/plugins/{id}/token",
 	}
 	// The routes as the source registers them.
 	files, err := filepath.Glob("*.go")

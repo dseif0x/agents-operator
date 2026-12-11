@@ -10,12 +10,15 @@ import (
 const (
 	TriggerSchedule = "schedule"
 	TriggerWebhook  = "webhook"
+	// TriggerPlugin: a plugin's events (docs/PLUGINS.md).
+	TriggerPlugin = "plugin"
 )
 
 // Run sources and states.
 const (
 	RunSchedule = "schedule"
 	RunWebhook  = "webhook"
+	RunPlugin   = "plugin"
 	RunTest     = "test"
 
 	RunQueued      = "queued"
@@ -41,12 +44,17 @@ type Routine struct {
 	Enabled       bool
 	WebhookSecret string
 	EventType     string
-	// Filters is a list of {"path","value"} the webhook body must match.
-	Filters   json.RawMessage
-	NextRunAt *time.Time
-	LastRunAt *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// Filters is a list of {"path","value"} the webhook body (or the plugin
+	// event) must match.
+	Filters json.RawMessage
+	// PluginID is the plugin a "plugin" routine listens to; BatchSeconds
+	// how long its matching events are collected into one run.
+	PluginID     string
+	BatchSeconds int
+	NextRunAt    *time.Time
+	LastRunAt    *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // RoutineRun is one run of a routine.
