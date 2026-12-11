@@ -588,6 +588,7 @@ export const api = {
   /** Dissolve a project: its agents and chats stay, without one. */
   deleteProject: (id: string) => request<{ ok: boolean }>("DELETE", `/projects/${id}`),
   /** Move an agent into a project ("" for none); nothing else changes and nothing restarts. */
+  setSessionNotifications: (id: string, on: boolean) => request<Session>("PUT", `/sessions/${id}/notifications`, { notifications: on }),
   setSessionProject: (id: string, projectId: string) => request<Session>("PUT", `/sessions/${id}/project`, { project_id: projectId || null }),
   deleteChat: (id: string) => request<{ ok: boolean }>("DELETE", `/chats/${id}`),
   addChatMember: (id: string, sessionId: string) => request<Chat>("POST", `/chats/${id}/members`, { session_id: sessionId }),

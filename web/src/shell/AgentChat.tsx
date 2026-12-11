@@ -1029,6 +1029,37 @@ function useChatsOf(sessionId: string): Chat[] | null {
   return chats && chats.filter((c) => c.members.some((m) => m.session_id === sessionId)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Push notifications for one agent, like the switch in a chat's info. */
+function NotifyToggle({ session }: { session: Session }) {
+  const [on, setOn] = useState(session.notifications !== false);
+  const [err, setErr] = useState("");
+  useEffect(() => setOn(session.notifications !== false), [session.id, session.notifications]);
+  return (
+    <div class="checkbox" style={{ marginTop: 12 }}>
+      <input
+        id={`notify-${session.id}`}
+        type="checkbox"
+        checked={on}
+        onChange={async (e) => {
+          const next = (e.target as HTMLInputElement).checked;
+          setOn(next);
+          setErr("");
+          try {
+            await api.setSessionNotifications(session.id, next);
+          } catch (x) {
+            setOn(!next); // not saved: the box says what the agent still has
+            setErr(x instanceof Error ? x.message : String(x));
+          }
+        }}
+      />
+      <label for={`notify-${session.id}`} style="margin:0;color:inherit">
+        Push notifications: your devices are told when this agent finishes, asks something or fails. Untick to stop them
+      </label>
+      {err && <div class="error">{err}</div>}
+    </div>
+  );
+}
+
 function InfoPanel({ session, onClose }: { session: Session; onClose: () => void }) {
   const conv = session.conversation ?? {};
   const projects = useProjects();
@@ -1102,6 +1133,7 @@ function InfoPanel({ session, onClose }: { session: Session; onClose: () => void
           </>
         )}
       </dl>
+      <NotifyToggle session={session} />
       <div style={{ marginTop: 16 }}>
         <RoutineList sessionId={session.id} />
       </div>

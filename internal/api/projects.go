@@ -13,6 +13,29 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/projects/{id}", s.renameProject)
 	mux.HandleFunc("DELETE /api/v1/projects/{id}", s.deleteProject)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/project", s.setSessionProject)
+	mux.HandleFunc("PUT /api/v1/sessions/{id}/notifications", s.setSessionNotifications)
+}
+
+// setSessionNotifications: {"notifications": true|false}, only that setting
+// (PATCH /sessions/{id} replaces all of them).
+func (s *Server) setSessionNotifications(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Notifications *bool `json:"notifications"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.Notifications == nil {
+		writeErr(w, http.StatusBadRequest, "notifications (true or false) is required")
+		return
+	}
+	sess, err := s.Sessions.SetSessionNotifications(r.Context(), principal(r).User, r.PathValue("id"), *in.Notifications)
+	if err != nil {
+		s.mapErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Sessions.View(sess))
 }
 
 type projectBody struct {

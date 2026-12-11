@@ -96,6 +96,15 @@ func (r pgSessions) SetProject(ctx context.Context, id, projectID string) (*Sess
 	return s, nil
 }
 
+// SetNotifications turns a session's push notifications on or off.
+func (r pgSessions) SetNotifications(ctx context.Context, id string, on bool) (*Session, error) {
+	s, err := scanSession(r.pool.QueryRow(ctx, `UPDATE sessions SET no_notifications=$2 WHERE id::text=$1 RETURNING `+sessionCols, id, !on))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return s, err
+}
+
 // SetProject moves a chat into a project ("" takes it out).
 func (r pgChats) SetProject(ctx context.Context, id, projectID string) error {
 	tag, err := r.pool.Exec(ctx, `UPDATE chats SET project_id=$2 WHERE id::text=$1`, id, nullable(projectID))

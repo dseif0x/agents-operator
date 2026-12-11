@@ -73,6 +73,15 @@ func TestProjectStores(t *testing.T) {
 			if _, err := st.Sessions().SetProject(ctx, NewID(), home.ID); err != ErrNotFound {
 				t.Fatalf("move a missing session: %v", err)
 			}
+			if off, err := st.Sessions().SetNotifications(ctx, s.ID, false); err != nil || !off.NoNotifications || off.ProjectID != home.ID || off.Name != "a" {
+				t.Fatalf("notifications off = %+v, %v", off, err)
+			}
+			if on, err := st.Sessions().SetNotifications(ctx, s.ID, true); err != nil || on.NoNotifications {
+				t.Fatalf("notifications on = %+v, %v", on, err)
+			}
+			if _, err := st.Sessions().SetNotifications(ctx, NewID(), true); err != ErrNotFound {
+				t.Fatalf("notifications of a missing session: %v", err)
+			}
 			edited := *moved
 			edited.ProjectID = web.ID // ignored
 			if ed, err := st.Sessions().Update(ctx, &edited); err != nil || ed.ProjectID != home.ID {
