@@ -126,7 +126,7 @@ func (s *Service) routineView(ctx context.Context, r *store.Routine) RoutineView
 		}
 		v.Describe = "When " + name + " sends " + what
 		if r.BatchSeconds > 0 {
-			v.Describe += fmt.Sprintf(" (collected for %s)", (time.Duration(r.BatchSeconds) * time.Second).String())
+			v.Describe += " (collected for " + batchWindow(r.BatchSeconds) + ")"
 		}
 		_ = json.Unmarshal(r.Filters, &v.Filters)
 	} else {
@@ -732,4 +732,20 @@ func jsonPath(v any, path string) string {
 		b, _ := json.Marshal(x)
 		return string(b)
 	}
+}
+
+// batchWindow reads a batch window in seconds as "30 s", "2 min", "1 h" or
+// "1 min 30 s".
+func batchWindow(sec int) string {
+	var parts []string
+	if h := sec / 3600; h > 0 {
+		parts = append(parts, fmt.Sprintf("%d h", h))
+	}
+	if m := sec % 3600 / 60; m > 0 {
+		parts = append(parts, fmt.Sprintf("%d min", m))
+	}
+	if s := sec % 60; s > 0 || len(parts) == 0 {
+		parts = append(parts, fmt.Sprintf("%d s", s))
+	}
+	return strings.Join(parts, " ")
 }
