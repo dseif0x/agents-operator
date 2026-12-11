@@ -2,6 +2,34 @@ apiVersion: v1
 entries:
   agents-operator:
   - apiVersion: v2
+    appVersion: 3.15.1
+    created: "2026-12-11T01:19:45.995022926Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 18.12.4
+    description: Mission control for AI coding agents. One pod per session with its
+      own PVC, the agent's real terminal streamed to the browser.
+    digest: a26f2735324171e5f3e659cda5400eee3a48fa6555edf0cb912fd4f93a7edff7
+    home: https://github.com/dseif0x/agents-operator
+    keywords:
+    - ai
+    - agents
+    - claude-code
+    - terminal
+    kubeVersion: '>=1.27.0-0'
+    maintainers:
+    - name: dseif0x
+      url: https://github.com/dseif0x
+    name: agents-operator
+    sources:
+    - https://github.com/dseif0x/agents-operator
+    type: application
+    urls:
+    - https://github.com/dseif0x/agents-operator/releases/download/v3.15.1/agents-operator-3.15.1.tgz
+    version: 3.15.1
+  - apiVersion: v2
     appVersion: 3.15.0
     created: "2026-12-11T00:54:08.313243294Z"
     dependencies:
@@ -2353,4 +2381,4 @@ entries:
     urls:
     - https://github.com/dseif0x/agents-operator/releases/download/agents-operator-1.0.0/agents-operator-1.0.0.tgz
     version: 1.0.0
-generated: "2026-12-11T00:54:08.306564972Z"
+generated: "2026-12-11T01:19:45.989261227Z"
