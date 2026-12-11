@@ -1603,3 +1603,42 @@ kbd {
   z-index: 1000;
   background-color: var(--bg);
 }
+
+/* Settings → Plugins */
+.plugin-snippet {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.plugin-events summary {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.plugin-event {
+  font-size: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.plugin-event-text {
+  color: var(--fg-muted);
+  white-space: pre-wrap;
+  margin-top: 2px;
+  max-height: 6em;
+  overflow: hidden;
+}
+
+.plugin-event-data {
+  color: var(--fg-muted);
+  font-size: 11px;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
