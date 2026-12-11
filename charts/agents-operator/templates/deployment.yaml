@@ -186,6 +186,20 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- with .Values.plugins }}
+            {{- $declared := list }}
+            {{- range $i, $p := . }}
+            {{- $env := printf "AGENTS_OPERATOR_PLUGIN_TOKEN_%d" $i }}
+            {{- $declared = append $declared (dict "id" $p.id "name" ($p.name | default $p.id) "owner" $p.owner "tokenEnv" $env) }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $p.existingSecret }}
+                  key: {{ $p.existingSecretKey | default "token" }}
+            {{- end }}
+            - name: AGENTS_OPERATOR_PLUGINS
+              value: {{ $declared | toJson | quote }}
+            {{- end }}
             {{- if .Values.postgresql.enabled }}
             - name: AGENTS_OPERATOR_DB_PASSWORD
               valueFrom:

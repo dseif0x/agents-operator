@@ -45,6 +45,10 @@ type RoutineInput struct {
 	Enabled     *bool             `json:"enabled"`
 	EventType   *string           `json:"event_type"`
 	Filters     *[]WebhookFilter  `json:"filters"`
+	// PluginID and BatchSeconds: a "plugin" routine's plugin and batch
+	// window (docs/PLUGINS.md).
+	PluginID     *string `json:"plugin_id"`
+	BatchSeconds *int    `json:"batch_seconds"`
 }
 
 // WebhookFilter is a field of the webhook's JSON body that must have a
@@ -67,6 +71,10 @@ type RoutineView struct {
 	Enabled     bool              `json:"enabled"`
 	EventType   string            `json:"event_type,omitempty"`
 	Filters     []WebhookFilter   `json:"filters,omitempty"`
+	// PluginID, PluginName and BatchSeconds: a "plugin" routine's.
+	PluginID     string `json:"plugin_id,omitempty"`
+	PluginName   string `json:"plugin_name,omitempty"`
+	BatchSeconds int    `json:"batch_seconds,omitempty"`
 	// WebhookPath is where the webhook is posted (relative to the hub).
 	WebhookPath string `json:"webhook_path,omitempty"`
 	// Secret is only set right after it was made.
@@ -105,6 +113,22 @@ func (s *Service) routineView(ctx context.Context, r *store.Routine) RoutineView
 			v.Schedule = &sc
 			v.Describe = sc.Describe()
 		}
+	} else if r.Trigger == store.TriggerPlugin {
+		v.PluginID, v.BatchSeconds = r.PluginID, r.BatchSeconds
+		name := "a plugin"
+		if p, err := s.Store.Plugins().Get(ctx, r.PluginID); err == nil {
+			v.PluginName = pluginTitle(p, pluginManifest(p))
+			name = v.PluginName
+		}
+		what := "an event"
+		if r.EventType != "" {
+			what = r.EventType
+		}
+		v.Describe = "When " + name + " sends " + what
+		if r.BatchSeconds > 0 {
+			v.Describe += " (collected for " + batchWindow(r.BatchSeconds) + ")"
+		}
+		_ = json.Unmarshal(r.Filters, &v.Filters)
 	} else {
 		v.WebhookPath = "/api/v1/hooks/" + r.ID
 		v.Describe = "When a webhook arrives"
@@ -194,10 +218,17 @@ func (s *Service) applyRoutine(ctx context.Context, owner *store.User, r *store.
 				r.NextRunAt = &next
 			}
 		}
-	case store.TriggerWebhook:
+	case store.TriggerWebhook, store.TriggerPlugin:
 		r.NextRunAt = nil
-		if r.WebhookSecret == "" {
+		if r.Trigger == store.TriggerWebhook && r.WebhookSecret == "" {
 			r.WebhookSecret = newSecret()
+		}
+		if r.Trigger == store.TriggerPlugin {
+			if err := s.applyPluginRoutine(ctx, owner, r, in); err != nil {
+				return err
+			}
+		} else {
+			r.PluginID, r.BatchSeconds = "", 0
 		}
 		if in.Filters != nil {
 			var clean []WebhookFilter
@@ -215,7 +246,7 @@ func (s *Service) applyRoutine(ctx context.Context, owner *store.User, r *store.
 			r.Filters = b
 		}
 	default:
-		return &ValidationError{`trigger is "schedule" or "webhook"`}
+		return &ValidationError{`trigger is "schedule", "webhook" or "plugin"`}
 	}
 	return nil
 }
@@ -502,7 +533,7 @@ func (s *Service) wake(ctx context.Context, owner *store.User, sess *store.Sessi
 // routinePrompt is what the agent gets for a run.
 func routinePrompt(r *store.Routine, source, eventType, payload string) string {
 	var b strings.Builder
-	kind := map[string]string{store.RunSchedule: "scheduled run", store.RunWebhook: "webhook", store.RunTest: "test run"}[source]
+	kind := map[string]string{store.RunSchedule: "scheduled run", store.RunWebhook: "webhook", store.RunTest: "test run", store.RunPlugin: "plugin " + eventType}[source]
 	fmt.Fprintf(&b, "[agents-operator routine] %q (%s)\n\n%s\n", r.Name, kind, r.Instruction)
 	if source == store.RunWebhook {
 		b.WriteString("\nThe webhook")
@@ -515,6 +546,10 @@ func routinePrompt(r *store.Routine, source, eventType, payload string) string {
 		}
 		b.WriteString(payload)
 		b.WriteString("\n```\n")
+	}
+	if source == store.RunPlugin {
+		b.WriteString("\n")
+		b.WriteString(payload)
 	}
 	if r.SessionID != "" {
 		b.WriteString("\nIf there is nothing new worth telling the owner, call the routine_no_update tool instead of answering. If you could not do the task, call routine_report_failure with the reason.")
@@ -697,4 +732,20 @@ func jsonPath(v any, path string) string {
 		b, _ := json.Marshal(x)
 		return string(b)
 	}
+}
+
+// batchWindow reads a batch window in seconds as "30 s", "2 min", "1 h" or
+// "1 min 30 s".
+func batchWindow(sec int) string {
+	var parts []string
+	if h := sec / 3600; h > 0 {
+		parts = append(parts, fmt.Sprintf("%d h", h))
+	}
+	if m := sec % 3600 / 60; m > 0 {
+		parts = append(parts, fmt.Sprintf("%d min", m))
+	}
+	if s := sec % 60; s > 0 || len(parts) == 0 {
+		parts = append(parts, fmt.Sprintf("%d s", s))
+	}
+	return strings.Join(parts, " ")
 }

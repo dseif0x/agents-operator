@@ -200,6 +200,15 @@ speech:
   # -- Key in speech.existingSecret
   existingSecretKey: apiKey
 
+# -- Plugins declared here (docs/PLUGINS.md): made or updated at every start, with the token from a Secret; they can't be deleted in the UI. Each entry: `id` (a-z, 0-9, -), `name` (shown in the UI; default the id), `owner` (a username), `existingSecret` and `existingSecretKey` (default `token`, at least 16 characters). The plugin itself gets the same token as `AGENTS_OPERATOR_PLUGIN_TOKEN` and the hub's URL as `AGENTS_OPERATOR_URL`. Plugins can also be added in the UI (Settings → Plugins)
+plugins: []
+# plugins:
+#   - id: icloud
+#     name: iCloud
+#     owner: admin
+#     existingSecret: icloud-plugin-token
+#     existingSecretKey: token
+
 metrics:
   serviceMonitor:
     # -- Create a ServiceMonitor for kube-prometheus-stack

@@ -1,8 +1,9 @@
-// Routines: instructions an agent or a chat gets on a schedule or when a
-// webhook arrives. The list and editor live in an agent's details panel and
-// on the Routines page, which also shows the week ahead.
+// Routines: instructions an agent or a chat gets on a schedule, when a
+// webhook arrives or when a plugin sends an event. The list and editor live
+// in an agent's details panel and on the Routines page, which also shows the
+// week ahead.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { api, type CalendarEntry, type Chat, type Routine, type RoutineInput, type RoutineRun, type Schedule, type Session } from "../api";
+import { api, type CalendarEntry, type Chat, type Plugin, type Routine, type RoutineInput, type RoutineRun, type Schedule, type Session } from "../api";
 import { Link } from "../router";
 import { Avatar } from "./Avatar";
 import { Icon } from "./icons";
@@ -231,7 +232,7 @@ export function RoutineList({ sessionId, chatId }: { sessionId?: string; chatId?
       {routines?.length === 0 && (
         <button class="rt-empty" onClick={() => setEditing("new")}>
           <Icon name="clock" size={16} />
-          <span>Run something on a schedule or when a webhook arrives</span>
+          <span>Run something on a schedule, when a webhook arrives or when a plugin sends an event</span>
         </button>
       )}
       {routines?.map((r) => (
@@ -244,7 +245,7 @@ export function RoutineList({ sessionId, chatId }: { sessionId?: string; chatId?
 function RoutineRow({ r, onOpen, onChanged }: { r: Routine; onOpen: () => void; onChanged: () => void }) {
   return (
     <div class="rt-row" onClick={onOpen}>
-      <Icon name={r.trigger === "webhook" ? "plug" : "clock"} size={16} class={r.enabled ? "cv-ok" : ""} />
+      <Icon name={triggerIcon(r.trigger)} size={16} class={r.enabled ? "cv-ok" : ""} />
       <div class="rt-row-body">
         <div class="rt-row-name">{r.name}</div>
         <div class="rt-row-sub">
@@ -281,6 +282,154 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void
   );
 }
 
+export function triggerIcon(trigger: string) {
+  return trigger === "webhook" ? "plug" : trigger === "plugin" ? "bell" : "clock";
+}
+
+type Filter = { path: string; value: string };
+
+/** Filters: fields of the webhook body or the plugin event that must have a value. */
+function FiltersEditor({ filters, onChange, paths, pathPlaceholder, valuePlaceholder }: { filters: Filter[]; onChange: (f: Filter[]) => void; paths?: string[]; pathPlaceholder: string; valuePlaceholder: string }) {
+  const listId = useMemo(() => `rt-paths-${Math.random().toString(36).slice(2)}`, []);
+  return (
+    <>
+      <label class="rt-label">Filters (optional)</label>
+      {paths && paths.length > 0 && (
+        <datalist id={listId}>
+          {paths.map((p) => (
+            <option value={p} />
+          ))}
+        </datalist>
+      )}
+      {filters.map((f, i) => (
+        <div class="rt-filter">
+          <input
+            class="rt-input"
+            value={f.path}
+            placeholder={pathPlaceholder}
+            list={paths?.length ? listId : undefined}
+            onInput={(e) => onChange(filters.map((x, j) => (j === i ? { ...x, path: (e.target as HTMLInputElement).value } : x)))}
+          />
+          <span>=</span>
+          <input class="rt-input" value={f.value} placeholder={valuePlaceholder} onInput={(e) => onChange(filters.map((x, j) => (j === i ? { ...x, value: (e.target as HTMLInputElement).value } : x)))} />
+          <button class="sh-icon-btn" onClick={() => onChange(filters.filter((_, j) => j !== i))}>
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      ))}
+      <button type="button" class="rt-link" onClick={() => onChange([...filters, { path: "", value: "" }])}>
+        + Add a filter
+      </button>
+    </>
+  );
+}
+
+/** The batch windows offered; any other number of seconds (up to an hour) is "Custom". */
+const BATCH_OPTIONS: { seconds: number; label: string }[] = [
+  { seconds: 0, label: "No: a run per event" },
+  { seconds: 30, label: "30 seconds" },
+  { seconds: 60, label: "1 minute" },
+  { seconds: 120, label: "2 minutes" },
+  { seconds: 300, label: "5 minutes" },
+  { seconds: 900, label: "15 minutes" },
+  { seconds: 3600, label: "1 hour" },
+];
+
+/** A plugin routine's plugin, event type, filters and batch window. */
+function PluginTrigger(props: {
+  plugins: Plugin[] | null;
+  pluginId: string;
+  onPlugin: (id: string) => void;
+  eventType: string;
+  onEventType: (t: string) => void;
+  filters: Filter[];
+  onFilters: (f: Filter[]) => void;
+  batch: number;
+  onBatch: (s: number) => void;
+}) {
+  const [custom, setCustom] = useState(!BATCH_OPTIONS.some((o) => o.seconds === props.batch));
+  if (props.plugins === null) return <div class="rt-hook rt-hint">Loading plugins…</div>;
+  if (props.plugins.length === 0)
+    return (
+      <div class="rt-hook rt-hint">
+        No plugins yet. Add a plugin in <Link href="/account">Settings</Link> first.
+      </div>
+    );
+  const plugin = props.plugins.find((p) => p.id === props.pluginId);
+  const events = plugin?.events ?? [];
+  // Paths into the event: the fixed fields and the data keys of the
+  // examples (the chosen event type's, else all of them).
+  const chosen = events.filter((t) => !props.eventType || t.type === props.eventType);
+  const dataKeys = [...new Set(chosen.flatMap((t) => Object.keys(t.example?.data ?? {})))];
+  const paths = ["subject", "type", ...dataKeys.map((k) => `data.${k}`)];
+  const firstKey = dataKeys[0];
+  const firstValue = firstKey !== undefined ? chosen.map((t) => t.example?.data?.[firstKey]).find((v) => v !== undefined) : undefined;
+  return (
+    <div class="rt-hook">
+      <label class="rt-label">Plugin</label>
+      <select class="rt-input" value={props.pluginId} onChange={(e) => props.onPlugin((e.target as HTMLSelectElement).value)}>
+        {!plugin && <option value="">Pick a plugin</option>}
+        {props.plugins.map((p) => (
+          <option value={p.id}>
+            {p.name}
+            {p.title && p.title !== p.name ? ` (${p.title})` : ""}
+            {!p.registered ? " · not connected yet" : !p.online ? " · offline" : ""}
+          </option>
+        ))}
+      </select>
+      {plugin && !plugin.registered && <div class="rt-hint">This plugin hasn't connected yet, so its event types are unknown: the routine listens to any event.</div>}
+      <label class="rt-label">Event type</label>
+      <select class="rt-input" value={props.eventType} onChange={(e) => props.onEventType((e.target as HTMLSelectElement).value)}>
+        <option value="">Any event</option>
+        {events.map((t) => (
+          <option value={t.type}>{t.title ? `${t.title} (${t.type})` : t.type}</option>
+        ))}
+        {props.eventType && !events.some((t) => t.type === props.eventType) && <option value={props.eventType}>{props.eventType}</option>}
+      </select>
+      {chosen.length === 1 && chosen[0].description && <div class="rt-hint">{chosen[0].description}</div>}
+      <FiltersEditor
+        filters={props.filters}
+        onChange={props.onFilters}
+        paths={paths}
+        pathPlaceholder={firstKey !== undefined ? `data.${firstKey}` : "subject"}
+        valuePlaceholder={typeof firstValue === "string" || typeof firstValue === "number" || typeof firstValue === "boolean" ? String(firstValue) : "value"}
+      />
+      <div class="rt-hint">Paths into the event: {paths.join(", ")}.</div>
+      <label class="rt-label">Collect events for</label>
+      <div class="rt-chips">
+        <select
+          value={custom ? "custom" : String(props.batch)}
+          onChange={(e) => {
+            const v = (e.target as HTMLSelectElement).value;
+            setCustom(v === "custom");
+            if (v !== "custom") props.onBatch(Number(v));
+          }}
+        >
+          {BATCH_OPTIONS.map((o) => (
+            <option value={String(o.seconds)}>{o.label}</option>
+          ))}
+          <option value="custom">Custom</option>
+        </select>
+        {custom && (
+          <>
+            <input type="number" min={0} max={3600} value={props.batch} onInput={(e) => props.onBatch(Math.max(0, Math.min(3600, Math.round(Number((e.target as HTMLInputElement).value) || 0))))} />
+            <span class="rt-word">seconds (up to 3600)</span>
+          </>
+        )}
+      </div>
+      <div class="rt-hint">
+        {props.batch > 0
+          ? "The first matching event opens the window; everything that matches until it closes goes into one run (up to 50 events)."
+          : "Every matching event is its own run."}
+      </div>
+      <div class="rt-hint">
+        The instruction can use <code>{"{{subject}}"}</code>, <code>{"{{text}}"}</code>, <code>{"{{type}}"}</code> and <code>{"{{data.<key>}}"}</code>
+        {props.batch > 0 ? " (from the first event)" : ""}. The agent gets the events below the instruction either way.
+      </div>
+    </div>
+  );
+}
+
 /** Create or edit one routine. */
 export function RoutineEditor({ routine, target, onDone }: { routine: Routine | null; target: { session_id?: string; chat_id?: string }; onDone: () => void }) {
   const [name, setName] = useState(routine?.name ?? "");
@@ -289,6 +438,9 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
   const [schedule, setSchedule] = useState<Schedule>(routine?.schedule ?? { kind: "weekdays", at: "09:00", tz: localTZ });
   const [eventType, setEventType] = useState(routine?.event_type ?? "");
   const [filters, setFilters] = useState(routine?.filters ?? []);
+  const [pluginId, setPluginId] = useState(routine?.plugin_id ?? "");
+  const [batch, setBatch] = useState(routine?.batch_seconds ?? 0);
+  const [plugins, setPlugins] = useState<Plugin[] | null>(null);
   const [secret, setSecret] = useState(routine?.secret ?? "");
   const [saved, setSaved] = useState<Routine | null>(routine);
   const [runs, setRuns] = useState<RoutineRun[]>([]);
@@ -300,18 +452,42 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
   useEffect(() => {
     if (saved) loadRuns(saved.id);
   }, [saved?.id]);
+  useEffect(() => {
+    api
+      .plugins()
+      .then((r) => setPlugins(r.plugins))
+      .catch(() => setPlugins([]));
+  }, []);
+
+  // Webhook and plugin event types are different things: switching between
+  // them starts over. A new plugin routine starts with the first plugin.
+  const pickTrigger = (t: Routine["trigger"]) => {
+    if (t === trigger) return;
+    if (t !== "schedule" && trigger !== "schedule") setEventType(t === routine?.trigger ? (routine?.event_type ?? "") : "");
+    if (t === "plugin" && !pluginId && plugins?.length) setPluginId(plugins[0].id);
+    setTrigger(t);
+  };
+  const pickPlugin = (id: string) => {
+    setPluginId(id);
+    const p = plugins?.find((x) => x.id === id);
+    if (eventType && !p?.events.some((t) => t.type === eventType)) setEventType("");
+  };
 
   const save = async () => {
     setBusy(true);
     setErr("");
     const body: RoutineInput = { name, instruction, trigger, schedule: trigger === "schedule" ? schedule : undefined, event_type: eventType, filters };
+    if (trigger === "plugin") {
+      body.plugin_id = pluginId;
+      body.batch_seconds = batch;
+    }
     try {
       const r = saved ? await api.updateRoutine(saved.id, body) : await api.createRoutine({ ...body, ...target });
       setSaved(r);
       if (r.secret) setSecret(r.secret);
       setNote("Saved");
       setTimeout(() => setNote(""), 1500);
-      if (!saved && r.trigger === "schedule") onDone();
+      if (!saved && r.trigger !== "webhook") onDone();
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -344,15 +520,30 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
       />
       <label class="rt-label">When</label>
       <div class="rt-seg">
-        <button type="button" class={trigger === "schedule" ? "on" : ""} onClick={() => setTrigger("schedule")}>
+        <button type="button" class={trigger === "schedule" ? "on" : ""} onClick={() => pickTrigger("schedule")}>
           <Icon name="clock" size={14} /> Schedule
         </button>
-        <button type="button" class={trigger === "webhook" ? "on" : ""} onClick={() => setTrigger("webhook")}>
+        <button type="button" class={trigger === "webhook" ? "on" : ""} onClick={() => pickTrigger("webhook")}>
           <Icon name="plug" size={14} /> Webhook
+        </button>
+        <button type="button" class={trigger === "plugin" ? "on" : ""} onClick={() => pickTrigger("plugin")}>
+          <Icon name="bell" size={14} /> Plugin
         </button>
       </div>
       {trigger === "schedule" ? (
         <SchedulePicker value={schedule} onChange={setSchedule} />
+      ) : trigger === "plugin" ? (
+        <PluginTrigger
+          plugins={plugins}
+          pluginId={pluginId}
+          onPlugin={pickPlugin}
+          eventType={eventType}
+          onEventType={setEventType}
+          filters={filters}
+          onFilters={setFilters}
+          batch={batch}
+          onBatch={setBatch}
+        />
       ) : (
         <div class="rt-hook">
           {saved?.trigger === "webhook" && hookURL ? (
@@ -394,24 +585,11 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
           <label class="rt-label">Event type (optional)</label>
           <input class="rt-input" value={eventType} placeholder="push, deployment.created, …" onInput={(e) => setEventType((e.target as HTMLInputElement).value)} />
           <div class="rt-hint">Taken from the X-GitHub-Event / X-Event-Type header or the body's type, event or action field. Empty: any.</div>
-          <label class="rt-label">Filters (optional)</label>
-          {filters.map((f, i) => (
-            <div class="rt-filter">
-              <input class="rt-input" value={f.path} placeholder="ref" onInput={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, path: (e.target as HTMLInputElement).value } : x)))} />
-              <span>=</span>
-              <input class="rt-input" value={f.value} placeholder="refs/heads/main" onInput={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, value: (e.target as HTMLInputElement).value } : x)))} />
-              <button class="sh-icon-btn" onClick={() => setFilters(filters.filter((_, j) => j !== i))}>
-                <Icon name="x" size={14} />
-              </button>
-            </div>
-          ))}
-          <button type="button" class="rt-link" onClick={() => setFilters([...filters, { path: "", value: "" }])}>
-            + Add a filter
-          </button>
+          <FiltersEditor filters={filters} onChange={setFilters} pathPlaceholder="ref" valuePlaceholder="refs/heads/main" />
         </div>
       )}
       <div class="rt-actions">
-        <button class="sh-btn primary small" disabled={busy || !name.trim() || !instruction.trim()} onClick={save}>
+        <button class="sh-btn primary small" disabled={busy || !name.trim() || !instruction.trim() || (trigger === "plugin" && !pluginId)} onClick={save}>
           {saved ? "Save" : "Create"}
         </button>
         {saved && (

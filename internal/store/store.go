@@ -407,6 +407,7 @@ type Store interface {
 	Skills() Skills
 	Push() PushSubscriptions
 	Tokens() APITokens
+	Plugins() Plugins
 	Settings() Settings
 	Events() Events
 	RepoUsage() RepoUsage

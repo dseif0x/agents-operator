@@ -241,8 +241,9 @@ const (
 // create a session; changing an account's base URL would send its key
 // somewhere else); the terminal and its scrollback (a shell in the pod,
 // where the session's credentials are plain environment variables); a new
-// webhook secret for a routine; push subscriptions and presence, which
-// belong to a browser.
+// webhook secret for a routine; making, renaming and deleting plugins and
+// their tokens (like API tokens, a token must not mint credentials); push
+// subscriptions and presence, which belong to a browser.
 var tokenRoutes = map[string]tokenAccess{
 	// A token restricted to sessions shows them as a chat and drives them:
 	// it sees them and their conversation, sends, edits and withdraws
@@ -296,6 +297,9 @@ var tokenRoutes = map[string]tokenAccess{
 	"POST /api/v1/chats/{id}/messages":               tokenUser,
 	"POST /api/v1/chats/{id}/read":                   tokenUser,
 	"GET /api/v1/chats/{id}/attachments/{aid}":       tokenUser,
+	"GET /api/v1/plugins":                            tokenUser,
+	"GET /api/v1/plugins/{id}":                       tokenUser,
+	"GET /api/v1/plugins/{id}/events":                tokenUser,
 	"GET /api/v1/routines":                           tokenUser,
 	"POST /api/v1/routines":                          tokenUser,
 	"GET /api/v1/routines/calendar":                  tokenUser,

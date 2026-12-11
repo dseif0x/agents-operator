@@ -187,7 +187,7 @@ export interface Schedule {
 export interface RoutineRun {
   id: number;
   routine_id: string;
-  source: "schedule" | "webhook" | "test";
+  source: "schedule" | "webhook" | "plugin" | "test";
   status: "queued" | "running" | "succeeded" | "failed" | "interrupted" | "sent";
   quiet?: boolean;
   error?: string;
@@ -203,12 +203,16 @@ export interface Routine {
   chat_id?: string;
   name: string;
   instruction: string;
-  trigger: "schedule" | "webhook";
+  trigger: "schedule" | "webhook" | "plugin";
   schedule?: Schedule;
   describe: string;
   enabled: boolean;
   event_type?: string;
   filters?: { path: string; value: string }[];
+  /** Plugin routines: the plugin, its title and the batch window (0: a run per event). */
+  plugin_id?: string;
+  plugin_name?: string;
+  batch_seconds?: number;
   webhook_path?: string;
   /** Only right after it was made. */
   secret?: string;
@@ -224,11 +228,58 @@ export interface RoutineInput {
   chat_id?: string;
   name?: string;
   instruction?: string;
-  trigger?: "schedule" | "webhook";
+  trigger?: "schedule" | "webhook" | "plugin";
   schedule?: Schedule;
   enabled?: boolean;
   event_type?: string;
   filters?: { path: string; value: string }[];
+  plugin_id?: string;
+  batch_seconds?: number;
+}
+
+/** One kind of event a plugin sends, from its manifest; example is one such event. */
+export interface PluginEventType {
+  type: string;
+  title?: string;
+  description?: string;
+  example?: { type?: string; subject?: string; text?: string; data?: Record<string, unknown> } & Record<string, unknown>;
+}
+
+/** A program that sends events from another service to routines (docs/PLUGINS.md). */
+export interface Plugin {
+  id: string;
+  /** The name the owner gave it. */
+  name: string;
+  /** From the hub's configuration: no rename, new token or delete here. */
+  managed: boolean;
+  /** It has sent its manifest at least once. */
+  registered: boolean;
+  online: boolean;
+  /** From the manifest. */
+  plugin_name?: string;
+  title?: string;
+  description?: string;
+  version?: string;
+  events: PluginEventType[];
+  mcp_url?: string;
+  mcp_account_id?: string;
+  routines: number;
+  last_seen_at?: string;
+  created_at: string;
+  /** Only in the answer that makes it or a new one. */
+  token?: string;
+}
+
+/** An event a plugin sent. */
+export interface PluginEvent {
+  id: number;
+  type: string;
+  dedupe_key: string;
+  subject?: string;
+  text?: string;
+  data?: unknown;
+  occurred_at: string;
+  received_at: string;
 }
 
 export interface CalendarEntry {
@@ -586,6 +637,12 @@ export const api = {
   deleteRoutine: (id: string) => request<{ ok: boolean }>("DELETE", `/routines/${id}`),
   runRoutine: (id: string) => request<RoutineRun>("POST", `/routines/${id}/run`),
   rotateSecret: (id: string) => request<Routine>("POST", `/routines/${id}/secret`),
+  plugins: () => request<{ plugins: Plugin[] }>("GET", "/plugins"),
+  createPlugin: (name: string) => request<Plugin>("POST", "/plugins", { name }),
+  renamePlugin: (id: string, name: string) => request<Plugin>("PATCH", `/plugins/${id}`, { name }),
+  deletePlugin: (id: string) => request<null>("DELETE", `/plugins/${id}`),
+  rotatePluginToken: (id: string) => request<Plugin>("POST", `/plugins/${id}/token`),
+  pluginEvents: (id: string, limit = 50) => request<{ events: PluginEvent[] }>("GET", `/plugins/${id}/events?limit=${limit}`),
   routineRuns: (id: string, limit = 30) => request<{ runs: RoutineRun[] }>("GET", `/routines/${id}/runs?limit=${limit}`),
   routineCalendar: (from: Date, to: Date) => request<{ entries: CalendarEntry[] }>("GET", `/routines/calendar?from=${from.toISOString()}&to=${to.toISOString()}`),
   markChatRead: (id: string, lastId: number) => request<{ ok: boolean }>("POST", `/chats/${id}/read`, { last_id: lastId }),

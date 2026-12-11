@@ -76,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	// Webhook routines: signed with the routine's secret, no login.
 	mux.HandleFunc("POST /api/v1/hooks/{id}", s.webhook)
+	// Plugins: signed in with their plugin token, no login (docs/PLUGINS.md).
+	s.pluginAPIRoutes(mux)
 
 	// Authenticated routes.
 	authed := http.NewServeMux()
@@ -111,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesSkills(authed)
 	s.speechRoutes(authed)
 	s.apiTokenRoutes(authed)
+	s.pluginRoutes(authed)
 	mux.Handle("/api/v1/", s.requireAuth(s.requireCSRF(s.tokenGate(authed))))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeErr(w, http.StatusNotFound, "no such route") })
 
@@ -148,7 +151,10 @@ func (s *Server) hostAllowlist(next http.Handler) http.Handler {
 		allowed[strings.ToLower(h)] = true
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" {
+		// The plugin API signs in with a bearer token (no cookie), so DNS
+		// rebinding gains nothing there: plugins may use the hub's in-cluster
+		// name (http://agents-operator.<namespace>.svc).
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || strings.HasPrefix(r.URL.Path, "/api/v1/plugin/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -199,7 +205,10 @@ func (w *statusWriter) Flush() {
 
 func (s *Server) logging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" {
+		// The plugin API signs in with a bearer token (no cookie), so DNS
+		// rebinding gains nothing there: plugins may use the hub's in-cluster
+		// name (http://agents-operator.<namespace>.svc).
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || strings.HasPrefix(r.URL.Path, "/api/v1/plugin/") {
 			next.ServeHTTP(w, r)
 			return
 		}

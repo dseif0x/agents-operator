@@ -63,6 +63,7 @@ Kubernetes: `>=1.27.0-0`
 | metrics.serviceMonitor.labels | object | `{}` | Extra labels for the ServiceMonitor (e.g. release: kube-prometheus-stack) |
 | nameOverride | string | `""` | Override the chart name |
 | nodeSelector | object | `{}` | Hub node selector |
+| plugins | list | `[]` | Plugins declared here (docs/PLUGINS.md): made or updated at every start, with the token from a Secret; they can't be deleted in the UI. Each entry: `id` (a-z, 0-9, -), `name` (shown in the UI; default the id), `owner` (a username), `existingSecret` and `existingSecretKey` (default `token`, at least 16 characters). The plugin itself gets the same token as `AGENTS_OPERATOR_PLUGIN_TOKEN` and the hub's URL as `AGENTS_OPERATOR_URL`. Plugins can also be added in the UI (Settings → Plugins) |
 | podAnnotations | object | `{}` | Extra pod annotations for the hub |
 | postgresql.auth.database | string | `"agents_operator"` |  |
 | postgresql.auth.username | string | `"agents_operator"` |  |

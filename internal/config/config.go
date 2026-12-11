@@ -187,6 +187,19 @@ type Config struct {
 	// Speech configures speech input: the hub hands recordings from the UI
 	// to a speech-to-text service. Off unless Speech.URL is set.
 	Speech Speech
+	// Plugins are declared plugins (PLUGINS, chart values plugins): made or
+	// updated at start with their owner, name and token (docs/PLUGINS.md).
+	Plugins []PluginConfig
+}
+
+// PluginConfig is a plugin from the configuration. The token is read from
+// the environment variable TokenEnv (a Secret's key).
+type PluginConfig struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Owner    string `json:"owner"`
+	TokenEnv string `json:"tokenEnv"`
+	Token    string `json:"-"`
 }
 
 // Speech is the speech-to-text service behind the composer's microphone
@@ -272,6 +285,8 @@ func hostname() string {
 }
 
 // Load reads the configuration from the environment.
+var pluginIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
 func Load() (*Config, error) {
 	return load(os.LookupEnv)
 }
@@ -370,6 +385,30 @@ func load(get lookup) (*Config, error) {
 			Requests: ResourceList{CPU: str("DEFAULT_CPU_REQUEST", "250m"), Memory: str("DEFAULT_MEMORY_REQUEST", "512Mi")},
 			Limits:   ResourceList{CPU: str("DEFAULT_CPU_LIMIT", "2"), Memory: str("DEFAULT_MEMORY_LIMIT", "4Gi")},
 		},
+	}
+	if raw := str("PLUGINS", ""); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &c.Plugins); err != nil {
+			errs = append(errs, fmt.Errorf("%sPLUGINS must be a JSON list of {id, name, owner, tokenEnv}: %w", Prefix, err))
+		}
+		seen := map[string]bool{}
+		for i := range c.Plugins {
+			pc := &c.Plugins[i]
+			switch {
+			case !pluginIDRE.MatchString(pc.ID) || seen[pc.ID]:
+				errs = append(errs, fmt.Errorf("%sPLUGINS[%d].id must be a unique name of a-z, 0-9 and -", Prefix, i))
+			case pc.Owner == "":
+				errs = append(errs, fmt.Errorf("%sPLUGINS[%d] (%s) needs an owner (a username)", Prefix, i, pc.ID))
+			case pc.TokenEnv == "":
+				errs = append(errs, fmt.Errorf("%sPLUGINS[%d] (%s) needs tokenEnv", Prefix, i, pc.ID))
+			default:
+				if v, ok := get(pc.TokenEnv); ok && len(v) >= 16 {
+					pc.Token = v
+				} else {
+					errs = append(errs, fmt.Errorf("%sPLUGINS[%d] (%s): %s is unset or shorter than 16 characters", Prefix, i, pc.ID, pc.TokenEnv))
+				}
+			}
+			seen[pc.ID] = true
+		}
 	}
 	c.Speech = Speech{
 		URL:      strings.TrimRight(str("SPEECH_URL", ""), "/"),

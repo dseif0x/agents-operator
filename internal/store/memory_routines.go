@@ -57,6 +57,7 @@ func (s memRoutines) Update(_ context.Context, r *Routine) error {
 	normaliseRoutine(r)
 	cur.Name, cur.Instruction, cur.Trigger, cur.Schedule, cur.Enabled = r.Name, r.Instruction, r.Trigger, append([]byte(nil), r.Schedule...), r.Enabled
 	cur.WebhookSecret, cur.EventType, cur.Filters, cur.NextRunAt = r.WebhookSecret, r.EventType, append([]byte(nil), r.Filters...), r.NextRunAt
+	cur.PluginID, cur.BatchSeconds = r.PluginID, r.BatchSeconds
 	cur.UpdatedAt = time.Now()
 	return nil
 }

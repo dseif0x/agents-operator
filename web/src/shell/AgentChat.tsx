@@ -10,7 +10,7 @@ import { previewKind, TextPreview, VideoFile } from "../attachments";
 import { Avatar } from "./Avatar";
 import { Icon } from "./icons";
 import { agentLabel, agentStatus, longTime, shortTime } from "./format";
-import { RoutineList } from "./Routines";
+import { RoutineList, triggerIcon } from "./Routines";
 import { loadDraft, saveDraft } from "../drafts";
 import { followMediaLoads } from "../followMedia";
 import { insertText, placeCaret, SpeechButton, SpeechStatus, useSpeech } from "../speech";
@@ -301,11 +301,12 @@ function RoutineMarker({ item, folded }: { item: ConvItem; folded: ConvItem[] })
   const [open, setOpen] = useState(false);
   const rt = item.data.extra!.routine!;
   const quiet = item.data.extra?.quiet;
-  const src = rt.source === "webhook" ? `webhook${rt.event ? " " + rt.event : ""}` : rt.source === "test" ? "test run" : "scheduled";
+  const src =
+    rt.source === "webhook" || rt.source === "plugin" ? `${rt.source}${rt.event ? " " + rt.event : ""}` : rt.source === "test" ? "test run" : "scheduled";
   return (
     <div class="cv-routine">
       <button class="cv-routine-head" onClick={() => setOpen((o) => !o)}>
-        <Icon name={rt.source === "webhook" ? "plug" : "clock"} size={14} class={item.status === "queued" ? "" : "cv-ok"} />
+        <Icon name={rt.source === "test" ? "clock" : triggerIcon(rt.source)} size={14} class={item.status === "queued" ? "" : "cv-ok"} />
         <b>{rt.name}</b>
         <span>· {src}</span>
         {item.status === "queued" && <span>· waiting</span>}

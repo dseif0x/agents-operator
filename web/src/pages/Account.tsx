@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, type Account as AccountInfo, type AccountInput, type ApiToken, type Profile, type Session, type Skill, type User } from "../api";
+import { api, type Account as AccountInfo, type AccountInput, type ApiToken, type Plugin, type PluginEvent, type Profile, type Session, type Skill, type User } from "../api";
 import { Nav } from "../components/Nav";
 import { NotificationsCard } from "../components/Notifications";
 import { AgentPicks } from "../components/AgentPicks";
@@ -98,7 +98,13 @@ export function Account(props: { user: User; onLogout: () => void; embedded?: bo
   const [notice, setNotice] = useState("");
   // The form open: a new account of a group, or an existing one.
   const [editing, setEditing] = useState<null | { group: Group; account?: AccountInfo }>(null);
+  const [plugins, setPlugins] = useState<Plugin[]>([]);
 
+  const loadPlugins = () =>
+    api
+      .plugins()
+      .then((r) => setPlugins(r.plugins))
+      .catch((e) => setError((e as Error).message));
   useEffect(() => {
     Promise.all([api.accounts(), api.profile()])
       .then(([a, p]) => {
@@ -106,6 +112,7 @@ export function Account(props: { user: User; onLogout: () => void; embedded?: bo
         setProfile(p);
       })
       .catch((e) => setError((e as Error).message));
+    loadPlugins();
   }, []);
 
   const flash = (msg: string) => {
@@ -145,12 +152,14 @@ export function Account(props: { user: User; onLogout: () => void; embedded?: bo
   const row = (a: AccountInfo) => {
     const k = KINDS[a.kind];
     const defaults = SIGN_IN.filter((s) => defaultOf(s.agent)?.id === a.id).map((s) => s.label);
+    const plugin = plugins.find((p) => p.mcp_account_id === a.id);
     return (
       <div class="account-row">
         <div class="account-main">
           <b>{k?.git ? hostLabel(a.host) : a.name}</b>
           <span class="muted"> · {k?.label ?? a.kind}</span>
           {defaults.length > 0 && <span class="pill">default for {defaults.join(" and ")}</span>}
+          {plugin && <span class="pill">from the plugin {plugin.name}</span>}
           <div class="muted account-sub">
             {a.base_url && <>{a.base_url} · </>}
             {a.username && <>user {a.username} · </>}
@@ -267,6 +276,20 @@ export function Account(props: { user: User; onLogout: () => void; embedded?: bo
           {mcp.length === 0 && editing?.group !== "mcp" && <div class="muted">No MCP servers yet.</div>}
           {mcp.map(row)}
         </section>
+
+        <PluginsCard
+          plugins={plugins}
+          accounts={accounts}
+          onError={setError}
+          onChanged={() => {
+            loadPlugins();
+            // A plugin's MCP server account comes and goes with it.
+            api
+              .accounts()
+              .then((a) => setAccounts(a.accounts))
+              .catch(() => {});
+          }}
+        />
 
         <SkillsCard onError={setError} onNotice={flash} />
 
@@ -436,6 +459,273 @@ function IdentityForm(props: { profile: Profile; onSave: (p: Profile) => void })
         </button>
       </div>
     </form>
+  );
+}
+
+const PLUGINS_DOC = "https://github.com/dseif0x/agents-operator/blob/main/docs/PLUGINS.md";
+
+/** The token just made, with what the plugin needs to reach the hub. */
+function PluginToken(props: { plugin: Plugin; verb: string; onDone: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const snippet = `AGENTS_OPERATOR_URL=${window.location.origin}\nAGENTS_OPERATOR_PLUGIN_TOKEN=${props.plugin.token ?? ""}`;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopied(true);
+    } catch {
+      // clipboard denied: the text can still be selected by hand
+    }
+  };
+  return (
+    <div class="account-form" style="padding-top:10px">
+      <div style="font-size:14px">
+        <b>{props.plugin.name}</b> {props.verb}. Give the plugin these two settings now: the token is not shown again.
+      </div>
+      <pre class="mono plugin-snippet">{snippet}</pre>
+      <div class="muted" style="font-size:12px;margin-bottom:8px">
+        The plugin must reach that URL; inside the cluster the hub's Service works too. More in{" "}
+        <a href={PLUGINS_DOC} target="_blank" rel="noreferrer">
+          docs/PLUGINS.md
+        </a>
+        .
+      </div>
+      <div class="row">
+        <button type="button" class="btn small primary" onClick={copy}>
+          {copied ? "Copied" : "Copy"}
+        </button>
+        <button type="button" class="btn small" onClick={props.onDone}>
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function pluginStatus(p: Plugin) {
+  if (!p.registered) return <span>Waiting for the plugin to connect</span>;
+  if (p.online) return <span style="color:var(--ok)">Online</span>;
+  return <span class="error-text">Offline{p.last_seen_at ? `, last heard from ${timeAgo(p.last_seen_at)}` : ""}</span>;
+}
+
+/** Plugins: programs that send events from other services to routines. */
+function PluginsCard(props: { plugins: Plugin[]; accounts: AccountInfo[]; onError: (msg: string) => void; onChanged: () => void }) {
+  const [adding, setAdding] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  // The token just made or renewed. It is on the page until dismissed and nowhere after that.
+  const [made, setMade] = useState<{ plugin: Plugin; verb: string } | null>(null);
+  const rotate = async (p: Plugin) => {
+    if (!confirm(`Make a new token for ${p.name}? The old one stops working right away.`)) return;
+    try {
+      setMade({ plugin: await api.rotatePluginToken(p.id), verb: "has a new token" });
+    } catch (e) {
+      props.onError((e as Error).message);
+    }
+  };
+  const remove = async (p: Plugin) => {
+    const rs = p.routines === 1 ? "Its routine goes too" : p.routines > 1 ? `Its ${p.routines} routines go too` : "Its routines go too";
+    if (!confirm(`Delete the plugin ${p.name}? ${rs}, and so does its MCP server account. Its token stops working.`)) return;
+    try {
+      await api.deletePlugin(p.id);
+      if (made?.plugin.id === p.id) setMade(null);
+      props.onChanged();
+    } catch (e) {
+      props.onError((e as Error).message);
+    }
+  };
+  return (
+    <section class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Plugins</h3>
+        {!adding && (
+          <button type="button" class="btn small primary" onClick={() => setAdding(true)}>
+            Add plugin
+          </button>
+        )}
+      </div>
+      <p class="muted" style="margin:6px 0 10px;font-size:13px">
+        Programs that bring events from other services (mail, messages, Home Assistant…) to your routines. A plugin runs on its own and
+        signs in with its token; a routine with the trigger Plugin turns its events into work for an agent or a chat. A plugin can also
+        offer tools, as an MCP server.{" "}
+        <a href={PLUGINS_DOC} target="_blank" rel="noreferrer">
+          How plugins work
+        </a>
+      </p>
+      {made?.plugin.token && <PluginToken plugin={made.plugin} verb={made.verb} onDone={() => setMade(null)} />}
+      {adding && (
+        <PluginNameForm
+          submitLabel="Add"
+          onCancel={() => setAdding(false)}
+          onSubmit={async (name) => {
+            const p = await api.createPlugin(name);
+            setAdding(false);
+            setMade({ plugin: p, verb: "was added" });
+            props.onChanged();
+          }}
+        />
+      )}
+      {props.plugins.length === 0 && !adding && <div class="muted">No plugins yet.</div>}
+      {props.plugins.map((p) => {
+        const title = p.title || p.plugin_name;
+        const mcpName = props.accounts.find((a) => a.id === p.mcp_account_id)?.name ?? `Plugin: ${title || p.name}`;
+        return (
+          <div class="account-row">
+            <div class="account-main">
+              {renaming === p.id ? (
+                <PluginNameForm
+                  name={p.name}
+                  submitLabel="Save"
+                  onCancel={() => setRenaming(null)}
+                  onSubmit={async (name) => {
+                    await api.renamePlugin(p.id, name);
+                    setRenaming(null);
+                    props.onChanged();
+                  }}
+                />
+              ) : (
+                <>
+                  <b>{p.name}</b>
+                  {title && (
+                    <span class="muted">
+                      {" "}
+                      · {title}
+                      {p.version && ` ${p.version}`}
+                    </span>
+                  )}
+                  {p.managed && <span class="pill">Managed by the hub's configuration</span>}
+                </>
+              )}
+              {p.description && <div class="muted account-sub">{p.description}</div>}
+              <div class="muted account-sub">
+                {pluginStatus(p)} · {p.routines === 1 ? "1 routine" : `${p.routines} routines`} · added {timeAgo(p.created_at)}
+              </div>
+              {p.events.length > 0 && (
+                <div class="muted account-sub">
+                  Sends{" "}
+                  {p.events.map((t, i) => (
+                    <>
+                      {i > 0 && ", "}
+                      <span title={t.description}>{t.title ? `${t.title} (${t.type})` : t.type}</span>
+                    </>
+                  ))}
+                </div>
+              )}
+              {p.mcp_url && (
+                <div class="muted account-sub">
+                  MCP endpoint <code>{p.mcp_url}</code>: agents can pick it as the MCP server <b>{mcpName}</b>.
+                </div>
+              )}
+              {p.managed && <div class="muted account-sub">Rename it, renew its token or delete it in the hub's configuration.</div>}
+              {p.registered && <PluginEvents plugin={p} />}
+            </div>
+            {!p.managed && renaming !== p.id && (
+              <div class="account-actions">
+                <button type="button" class="btn small" onClick={() => setRenaming(p.id)}>
+                  Rename
+                </button>
+                <button type="button" class="btn small" onClick={() => rotate(p)}>
+                  New token
+                </button>
+                <button type="button" class="btn small danger" onClick={() => remove(p)}>
+                  Delete
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function PluginNameForm(props: { name?: string; submitLabel: string; onCancel: () => void; onSubmit: (name: string) => Promise<void> }) {
+  const [name, setName] = useState(props.name ?? "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await props.onSubmit(name.trim());
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form class="account-form" onSubmit={submit}>
+      <label>
+        Name
+        <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="iCloud mail" autocomplete="off" {...NOT_A_LOGIN} />
+      </label>
+      {!props.name && (
+        <div class="muted" style="font-size:12px;margin:2px 0 6px">
+          Yours to choose; the plugin brings its own title and event types when it connects.
+        </div>
+      )}
+      {error && <div class="error">{error}</div>}
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" disabled={busy || !name.trim()}>
+          {busy ? "Saving…" : props.submitLabel}
+        </button>
+        <button type="button" class="btn" onClick={props.onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function clip(text: string, max: number) {
+  const t = text.trim();
+  return t.length > max ? t.slice(0, max) + "…" : t;
+}
+
+/** A plugin's newest events, loaded when opened. */
+function PluginEvents(props: { plugin: Plugin }) {
+  const [open, setOpen] = useState(false);
+  const [events, setEvents] = useState<PluginEvent[] | null>(null);
+  const [error, setError] = useState("");
+  const load = () => {
+    setError("");
+    api
+      .pluginEvents(props.plugin.id, 50)
+      .then((r) => setEvents(r.events))
+      .catch((e) => setError((e as Error).message));
+  };
+  useEffect(() => {
+    if (open) load();
+  }, [open]);
+  return (
+    <details class="plugin-events" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Recent events</summary>
+      {error && <div class="error">{error}</div>}
+      {events === null && !error && <div class="muted account-sub">Loading…</div>}
+      {events?.length === 0 && <div class="muted account-sub">No events yet.</div>}
+      {events && events.length > 0 && (
+        <button type="button" class="btn small" style="margin:6px 0" onClick={load}>
+          Refresh
+        </button>
+      )}
+      {events?.map((ev) => {
+        const data = ev.data === undefined || ev.data === null ? "" : JSON.stringify(ev.data);
+        return (
+          <div class="plugin-event">
+            <div>
+              <code>{ev.type}</code>
+              {ev.subject && <span> · {ev.subject}</span>}
+              <span class="muted" title={`Happened ${new Date(ev.occurred_at).toLocaleString()}, received ${new Date(ev.received_at).toLocaleString()}`}>
+                {" "}
+                · {timeAgo(ev.received_at)}
+              </span>
+            </div>
+            {ev.text && <div class="plugin-event-text">{clip(ev.text, 300)}</div>}
+            {data && data !== "{}" && <div class="mono plugin-event-data">{clip(data, 400)}</div>}
+          </div>
+        );
+      })}
+    </details>
   );
 }
 
