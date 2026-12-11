@@ -333,6 +333,54 @@ func TestAccountsAPI(t *testing.T) {
 	}
 }
 
+// Git accounts: every one unless the session picks (pick_git_accounts and
+// git_accounts), on create and on an edit.
+func TestSessionGitAccountsAPI(t *testing.T) {
+	e := newEnv(t)
+	e.login(t)
+	resp, body := e.do(t, http.MethodPost, "/api/v1/me/accounts", map[string]any{"kind": "openai_api_key", "name": "OpenAI", "value": "sk-secret"}, "hub.test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("AI account = %d %v", resp.StatusCode, body)
+	}
+	id := body["accounts"].([]any)[0].(map[string]any)["id"].(string)
+	resp, body = e.do(t, http.MethodPost, "/api/v1/me/accounts", map[string]any{"kind": "git_https", "host": "github.com", "value": "ghp_x"}, "hub.test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("git account = %d %v", resp.StatusCode, body)
+	}
+	git := ""
+	for _, a := range body["accounts"].([]any) {
+		if a := a.(map[string]any); a["kind"] == "git_https" {
+			git = a["id"].(string)
+		}
+	}
+	resp, body = e.do(t, http.MethodPost, "/api/v1/sessions", map[string]any{"name": "every", "agent": "shell"}, "hub.test")
+	if resp.StatusCode != http.StatusCreated || body["pick_git_accounts"] != false || len(body["git_accounts"].([]any)) != 0 {
+		t.Fatalf("session without a pick = %d %v", resp.StatusCode, body)
+	}
+	every := body["id"].(string)
+	for _, bad := range []map[string]any{
+		{"git_accounts": []string{git}},                                 // a list without the pick
+		{"pick_git_accounts": true, "git_accounts": []string{id}},       // an AI account
+		{"pick_git_accounts": true, "git_accounts": []string{"no-one"}}, // not an account
+	} {
+		bad["name"], bad["agent"] = "bad", "shell"
+		if resp, body = e.do(t, http.MethodPost, "/api/v1/sessions", bad, "hub.test"); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("session with %v = %d %v", bad, resp.StatusCode, body)
+		}
+	}
+	resp, body = e.do(t, http.MethodPost, "/api/v1/sessions", map[string]any{"name": "picked", "agent": "shell", "pick_git_accounts": true, "git_accounts": []string{git}}, "hub.test")
+	if resp.StatusCode != http.StatusCreated || body["pick_git_accounts"] != true || len(body["git_accounts"].([]any)) != 1 || body["git_accounts"].([]any)[0] != git {
+		t.Fatalf("session with a pick = %d %v", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, http.MethodPatch, "/api/v1/sessions/"+every, map[string]any{"name": "every", "pick_git_accounts": true, "git_accounts": []string{}}, "hub.test")
+	if resp.StatusCode != http.StatusOK || body["pick_git_accounts"] != true || len(body["git_accounts"].([]any)) != 0 {
+		t.Fatalf("edit to no git account = %d %v", resp.StatusCode, body)
+	}
+	if resp, body = e.do(t, http.MethodGet, "/api/v1/sessions/"+every, nil, "hub.test"); resp.StatusCode != http.StatusOK || body["pick_git_accounts"] != true {
+		t.Fatalf("get after the edit = %d %v", resp.StatusCode, body)
+	}
+}
+
 func TestSSE(t *testing.T) {
 	e := newEnv(t)
 	e.login(t)

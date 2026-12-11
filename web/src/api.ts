@@ -44,6 +44,9 @@ export interface Session {
   autonomous: boolean;
   /** Whether the agent gets the owner's SSH key and HTTPS/GitHub tokens; without them the runner only clones with them. */
   git_credentials: boolean;
+  /** True: the session gets only the git accounts in git_accounts (ids; an empty list is no git account). False: every git account of the owner's. */
+  pick_git_accounts: boolean;
+  git_accounts: string[];
   /** Whether the hub sends push notifications about the session (a finished turn, a question, an error). */
   notifications: boolean;
   /** OpenCode only: billion-context compresses the context instead of OpenCode's compaction. */
@@ -444,6 +447,9 @@ export interface CreateSessionRequest {
   env?: Record<string, string>;
   autonomous?: boolean;
   git_credentials?: boolean;
+  /** Limits the session to the git accounts in git_accounts; a list without it is refused. */
+  pick_git_accounts?: boolean;
+  git_accounts?: string[];
   notifications?: boolean;
   context_compression?: boolean;
   interface?: "conversation" | "terminal";

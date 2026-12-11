@@ -252,7 +252,7 @@ export function Account(props: { user: User; onLogout: () => void; embedded?: bo
           </div>
           <p class="muted" style="margin:6px 0 10px;font-size:13px">
             One HTTPS token and one SSH key per host, like Host entries in an ssh config. Use <code>*</code> as the host for every host no
-            other account names. Every session gets all of them unless its git credentials are turned off.
+            other account names. Every session gets all of them unless it picks some in its settings or its git credentials are turned off.
           </p>
           {form("git")}
           {git.length === 0 && editing?.group !== "git" && <div class="muted">No git accounts yet.</div>}

@@ -224,6 +224,12 @@ type Session struct {
 	// and GitHub tokens) from the agent. The runner still clones with them
 	// on first boot; the agent can commit but not push or use the GitHub API.
 	NoGitCredentials bool
+	// PickGitAccounts limits the session to the git accounts GitAccounts
+	// lists by id (an empty list: no git account): the pod gets no other,
+	// so the runner clones with those alone. False is every git account the
+	// owner has, also ones added later; GitAccounts is empty then.
+	PickGitAccounts bool
+	GitAccounts     []string
 	// NoNotifications keeps the hub from sending push notifications about
 	// the session (a finished turn, a question or permission request, an
 	// error). What the UI shows, "Needs you" included, is not affected.
@@ -308,8 +314,8 @@ type Sessions interface {
 	ListAll(ctx context.Context) ([]*Session, error)
 	// Update replaces the editable settings (name, repos, image tag,
 	// runtime class, service account, resources, node selector,
-	// tolerations, env, autonomous, git credentials, notifications) and
-	// returns the updated row.
+	// tolerations, env, autonomous, git credentials and accounts,
+	// notifications) and returns the updated row.
 	Update(ctx context.Context, s *Session) (*Session, error)
 	// SetState updates state and reason. It returns the updated row.
 	SetState(ctx context.Context, id, state, reason string) (*Session, error)
