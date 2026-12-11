@@ -56,6 +56,15 @@ func TestProjects(t *testing.T) {
 	if resp, body := e.do(t, http.MethodPut, "/api/v1/sessions/"+sid+"/project", map[string]any{"project_id": "nonsense"}, "hub.test"); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("move into a missing project = %d %v", resp.StatusCode, body)
 	}
+	if resp, body := e.do(t, http.MethodPut, "/api/v1/sessions/"+sid+"/notifications", map[string]any{"notifications": false}, "hub.test"); resp.StatusCode != http.StatusOK || body["notifications"] != false || body["project_id"] != home {
+		t.Fatalf("notifications off = %d %v", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, http.MethodPut, "/api/v1/sessions/"+sid+"/notifications", map[string]any{"notifications": true}, "hub.test"); resp.StatusCode != http.StatusOK || body["notifications"] != true {
+		t.Fatalf("notifications on = %d %v", resp.StatusCode, body)
+	}
+	if resp, _ := e.do(t, http.MethodPut, "/api/v1/sessions/"+sid+"/notifications", map[string]any{}, "hub.test"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("notifications missing = %d", resp.StatusCode)
+	}
 	if resp, _ := e.do(t, http.MethodPut, "/api/v1/sessions/"+store.NewID()+"/project", map[string]any{"project_id": home}, "hub.test"); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("move a missing session = %d", resp.StatusCode)
 	}

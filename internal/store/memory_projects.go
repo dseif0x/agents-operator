@@ -128,6 +128,17 @@ func (r memSessions) SetProject(_ context.Context, id, projectID string) (*Sessi
 	return copySession(s), nil
 }
 
+func (r memSessions) SetNotifications(_ context.Context, id string, on bool) (*Session, error) {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	s, ok := r.m.sessions[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	s.NoNotifications = !on
+	return copySession(s), nil
+}
+
 func (r memChats) SetProject(_ context.Context, id, projectID string) error {
 	// Memory's lock before the chats' one, as in memProjects.Delete.
 	r.m.mu.Lock()

@@ -328,6 +328,9 @@ type Sessions interface {
 	// it out) and returns the updated row. ErrNotFound when the session does
 	// not exist or the project is not its owner's.
 	SetProject(ctx context.Context, id, projectID string) (*Session, error)
+	// SetNotifications turns a session's push notifications on or off
+	// (no_notifications) without touching anything else.
+	SetNotifications(ctx context.Context, id string, on bool) (*Session, error)
 }
 
 // Credentials is the legacy user_credentials aggregate, kept for the

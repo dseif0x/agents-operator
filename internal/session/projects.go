@@ -147,6 +147,24 @@ func (s *Service) projectErr(ctx context.Context, ownerID, projectID string, err
 // out of any ("" or nil). Nothing else changes: no restart, no settings
 // event, and an open settings form does not undo it (the session PATCH
 // ignores project_id). A session being deleted is not moved.
+// SetSessionNotifications turns a session's push notifications on or off;
+// it holds at once (the hub reads the row with every event).
+func (s *Service) SetSessionNotifications(ctx context.Context, owner *store.User, id string, on bool) (*store.Session, error) {
+	sess, err := s.Get(ctx, owner.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	if sess.NoNotifications == !on {
+		return sess, nil
+	}
+	updated, err := s.Store.Sessions().SetNotifications(ctx, sess.ID, on)
+	if err != nil {
+		return nil, err
+	}
+	s.SessionChanged(ctx, updated)
+	return updated, nil
+}
+
 func (s *Service) SetSessionProject(ctx context.Context, owner *store.User, id, projectID string) (*store.Session, error) {
 	sess, err := s.Get(ctx, owner.ID, id)
 	if err != nil {
