@@ -97,7 +97,9 @@ type RejectedError struct {
 	Message string
 }
 
-func (e *RejectedError) Error() string { return fmt.Sprintf("hub refused (%d): %s", e.Status, e.Message) }
+func (e *RejectedError) Error() string {
+	return fmt.Sprintf("hub refused (%d): %s", e.Status, e.Message)
+}
 
 // Self is the hub's answer to a registration or GET /api/v1/plugin/self.
 type Self struct {
