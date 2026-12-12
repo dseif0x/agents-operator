@@ -113,6 +113,9 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
   const [k8sNamespaces, setK8sNamespaces] = useState("");
   const [autonomous, setAutonomous] = useState(true);
   const [gitCredentials, setGitCredentials] = useState(true);
+  // Off: every git account of the owner's. On: only the ones picked below.
+  const [pickGitAccounts, setPickGitAccounts] = useState(false);
+  const [gitAccounts, setGitAccounts] = useState<string[]>([]);
   const [notifications, setNotifications] = useState(true);
   const [contextCompression, setContextCompression] = useState(false);
   const [egress, setEgress] = useState("");
@@ -192,6 +195,8 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
         setK8sNamespaces((s.k8s_namespaces || []).join(", "));
         setAutonomous(s.autonomous);
         setGitCredentials(s.git_credentials ?? true);
+        setPickGitAccounts(s.pick_git_accounts ?? false);
+        setGitAccounts(s.git_accounts || []);
         setNotifications(s.notifications ?? true);
         setContextCompression(s.context_compression ?? false);
         setEgress((s.egress || []).join("\n"));
@@ -243,6 +248,8 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
     }
     setBusy(true);
     const req: CreateSessionRequest = { name, agent, repos: parsed.repos, autonomous, git_credentials: gitCredentials, notifications, k8s_access: k8sAccess };
+    req.pick_git_accounts = pickGitAccounts;
+    req.git_accounts = pickGitAccounts ? gitAccounts : [];
     if (SIGN_IN_KINDS[agent]) req.ai_account = aiAccount;
     if (agent !== "shell") {
       req.mcp_servers = mcpServers;
@@ -460,6 +467,24 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
             commit, not push or use <code>gh</code>
           </label>
         </div>
+        <div class="checkbox">
+          <input id="pickgit" type="checkbox" checked={pickGitAccounts} onChange={(e) => setPickGitAccounts((e.target as HTMLInputElement).checked)} />
+          <label for="pickgit" style="margin:0;color:inherit">
+            Only some of your git accounts. Off: every git account, also ones you add later. On: the repos are cloned with the
+            accounts picked below and the agent gets no other; with none picked it has no git account at all
+          </label>
+        </div>
+        {pickGitAccounts && (
+          <Picks
+            label="Git accounts"
+            empty="No git accounts yet."
+            items={(accounts ?? [])
+              .filter((a) => a.kind === "git_https" || a.kind === "git_ssh")
+              .map((a) => ({ id: a.id, name: a.host || a.name, detail: a.kind === "git_ssh" ? "SSH key" : "HTTPS token" }))}
+            value={gitAccounts}
+            onChange={setGitAccounts}
+          />
+        )}
         {agent === "opencode" && (
           <div class="checkbox">
             <input id="compress" type="checkbox" checked={contextCompression} onChange={(e) => setContextCompression((e.target as HTMLInputElement).checked)} />

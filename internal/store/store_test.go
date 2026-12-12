@@ -91,15 +91,22 @@ func exercise(t *testing.T, st Store) {
 		len(g.Tolerations) != 1 || g.Env["FOO"] != "bar" || !g.Autonomous || g.LastOutputAt != nil || g.RuntimeClass != "gvisor" || g.K8sAccess != K8sAccessNamespace || len(g.K8sNamespaces) != 2 || g.K8sNamespaces[1] != "staging" || g.WorkDir != "r" || g.NoNotifications || g.OriginID != s.OriginID {
 		t.Fatalf("round trip lost data: %+v", g)
 	}
-	if err := st.Sessions().Create(ctx, &Session{OwnerID: adm.ID, Name: "two", Agent: "codex", PVCSize: "1Gi", State: StateStopped}); err != nil {
+	if g.PickGitAccounts || len(g.GitAccounts) != 0 {
+		t.Fatalf("a new session picks git accounts: %v %v", g.PickGitAccounts, g.GitAccounts)
+	}
+	if err := st.Sessions().Create(ctx, &Session{OwnerID: adm.ID, Name: "two", Agent: "codex", PVCSize: "1Gi", State: StateStopped, PickGitAccounts: true, GitAccounts: []string{"acct-9"}}); err != nil {
 		t.Fatal(err)
 	}
 	list, err := st.Sessions().List(ctx, u.ID)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("List = %d, %v", len(list), err)
 	}
-	if two, _ := st.Sessions().List(ctx, adm.ID); len(two) != 1 || two[0].OriginID != "" {
+	two, _ := st.Sessions().List(ctx, adm.ID)
+	if len(two) != 1 || two[0].OriginID != "" {
 		t.Fatalf("a session that is no copy has an origin: %+v", two)
+	}
+	if !two[0].PickGitAccounts || !slices.Equal(two[0].GitAccounts, []string{"acct-9"}) {
+		t.Fatalf("Create lost the git accounts: %v %v", two[0].PickGitAccounts, two[0].GitAccounts)
 	}
 	all, err := st.Sessions().ListAll(ctx)
 	if err != nil || len(all) != 2 {
@@ -109,6 +116,7 @@ func exercise(t *testing.T, st Store) {
 	edited := *g
 	edited.Name, edited.ImageTag, edited.K8sAccess, edited.K8sNamespaces, edited.Autonomous = "renamed", "1.2.3", K8sAccessReadOnly, nil, false
 	edited.NoGitCredentials = true
+	edited.PickGitAccounts, edited.GitAccounts = true, []string{"acct-1", "acct-2"}
 	edited.NoNotifications = true
 	edited.ContextCompression = true
 	edited.Egress = []string{"192.168.1.10:8080"}
@@ -121,6 +129,9 @@ func exercise(t *testing.T, st Store) {
 	ed, err := st.Sessions().Update(ctx, &edited)
 	if err != nil || ed.Name != "renamed" || ed.ImageTag != "1.2.3" || ed.K8sAccess != K8sAccessReadOnly || len(ed.K8sNamespaces) != 0 || ed.K8sNamespaces == nil || ed.Autonomous || !ed.NoGitCredentials || !ed.NoNotifications || !ed.ContextCompression || len(ed.Egress) != 1 || ed.Persona != "Be terse." || ed.AgentDefinition == "" || ed.Egress[0] != "192.168.1.10:8080" || len(ed.Repos) != 2 || ed.Env["A"] != "b" || ed.State != StateCreating || ed.Generation != 1 || ed.WorkDir != "r" || ed.OriginID != s.OriginID {
 		t.Fatalf("Update = %+v, %v", ed, err)
+	}
+	if !ed.PickGitAccounts || !slices.Equal(ed.GitAccounts, []string{"acct-1", "acct-2"}) {
+		t.Fatalf("Update lost the git accounts: %v %v", ed.PickGitAccounts, ed.GitAccounts)
 	}
 	if _, err := st.Sessions().Update(ctx, &Session{ID: NewID()}); err != ErrNotFound {
 		t.Fatalf("Update missing = %v", err)
@@ -524,5 +535,27 @@ func TestNotificationsDefault(t *testing.T) {
 	}
 	if c, err := pg.Chats().Get(ctx, cid); err != nil || c.NoNotifications {
 		t.Fatalf("chat = %+v, %v", c, err)
+	}
+}
+
+// TestGitAccountsDefault: a session from before the pick, and one an older
+// hub writes while the new schema is live (it does not name the columns),
+// gets every git account.
+func TestGitAccountsDefault(t *testing.T) {
+	pg, ok := stores(t)["postgres"].(*Postgres)
+	if !ok {
+		return // stores logged why
+	}
+	ctx := context.Background()
+	u := &User{Username: "git-accounts-owner", PasswordHash: "h"}
+	if err := pg.Users().Create(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	sid := NewID()
+	if _, err := pg.pool.Exec(ctx, `INSERT INTO sessions (id, owner_id, name, agent, pvc_size, state) VALUES ($1,$2,'old','claude','1Gi','stopped')`, sid, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := pg.Sessions().Get(ctx, sid); err != nil || s.PickGitAccounts || s.GitAccounts == nil || len(s.GitAccounts) != 0 {
+		t.Fatalf("session = %+v, %v", s, err)
 	}
 }

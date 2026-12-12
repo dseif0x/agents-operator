@@ -208,7 +208,7 @@ const sessionCols = `id, owner_id, name, agent, repos, image_tag, pvc_size, stor
 	resources, node_selector, tolerations, env, autonomous, state, state_reason, generation,
 	created_at, updated_at, last_attached_at, last_output_at, deleted_at, no_git_credentials, egress,
 	persona, agent_definition, ai_account, handle, context_compression, interface, conversation, mcp_servers, skills, work_dir,
-	no_notifications, origin_id, project_id`
+	no_notifications, origin_id, project_id, pick_git_accounts, git_accounts`
 
 func scanSession(row pgx.Row) (*Session, error) {
 	var s Session
@@ -217,7 +217,7 @@ func scanSession(row pgx.Row) (*Session, error) {
 		&s.Resources, &s.NodeSelector, &s.Tolerations, &s.Env, &s.Autonomous, &s.State, &s.StateReason, &s.Generation,
 		&s.CreatedAt, &s.UpdatedAt, &s.LastAttachedAt, &s.LastOutputAt, &s.DeletedAt, &s.NoGitCredentials, &s.Egress,
 		&s.Persona, &s.AgentDefinition, &s.AIAccount, &s.Handle, &s.ContextCompression, &s.Interface, &s.Conversation, &s.MCPServers, &s.Skills, &s.WorkDir,
-		&s.NoNotifications, &origin, &project)
+		&s.NoNotifications, &origin, &project, &s.PickGitAccounts, &s.GitAccounts)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -273,15 +273,18 @@ func (r pgSessions) Create(ctx context.Context, s *Session) error {
 	if s.Skills == nil {
 		s.Skills = []string{}
 	}
+	if s.GitAccounts == nil {
+		s.GitAccounts = []string{}
+	}
 	normaliseK8s(s)
 	normaliseInterface(s)
 	_, err := r.pool.Exec(ctx, `INSERT INTO sessions (`+sessionCols+`) VALUES
-		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39)`,
+		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41)`,
 		s.ID, s.OwnerID, s.Name, s.Agent, s.Repos, s.ImageTag, s.PVCSize, s.StorageClass, s.RuntimeClass, s.K8sAccess, s.K8sNamespaces,
 		s.Resources, s.NodeSelector, s.Tolerations, s.Env, s.Autonomous, s.State, s.StateReason, s.Generation,
 		s.CreatedAt, s.UpdatedAt, s.LastAttachedAt, s.LastOutputAt, s.DeletedAt, s.NoGitCredentials, s.Egress,
 		s.Persona, s.AgentDefinition, s.AIAccount, s.Handle, s.ContextCompression, s.Interface, s.Conversation, s.MCPServers, s.Skills, s.WorkDir,
-		s.NoNotifications, nullable(s.OriginID), nullable(s.ProjectID))
+		s.NoNotifications, nullable(s.OriginID), nullable(s.ProjectID), s.PickGitAccounts, s.GitAccounts)
 	return mapProjectErr(err)
 }
 
@@ -327,16 +330,20 @@ func (r pgSessions) Update(ctx context.Context, s *Session) (*Session, error) {
 	if s.Skills == nil {
 		s.Skills = []string{}
 	}
+	if s.GitAccounts == nil {
+		s.GitAccounts = []string{}
+	}
 	normaliseK8s(s)
 	normaliseInterface(s)
 	return scanSession(r.pool.QueryRow(ctx, `UPDATE sessions SET name=$2, repos=$3, image_tag=$4, runtime_class=$5, k8s_access=$6, k8s_namespaces=$7,
 		resources=$8, node_selector=$9, tolerations=$10, env=$11, autonomous=$12, no_git_credentials=$13, egress=$14,
 		persona=$15, agent_definition=$16, ai_account=$17, context_compression=$18, interface=$19, mcp_servers=$20, skills=$21,
-		no_notifications=$22, updated_at=now()
+		no_notifications=$22, pick_git_accounts=$23, git_accounts=$24, updated_at=now()
 		WHERE id=$1 RETURNING `+sessionCols,
 		s.ID, s.Name, s.Repos, s.ImageTag, s.RuntimeClass, s.K8sAccess, s.K8sNamespaces, s.Resources, s.NodeSelector, s.Tolerations, s.Env, s.Autonomous,
 		s.NoGitCredentials, s.Egress, s.Persona,
-		s.AgentDefinition, s.AIAccount, s.ContextCompression, s.Interface, s.MCPServers, s.Skills, s.NoNotifications))
+		s.AgentDefinition, s.AIAccount, s.ContextCompression, s.Interface, s.MCPServers, s.Skills, s.NoNotifications,
+		s.PickGitAccounts, s.GitAccounts))
 }
 
 // SetConversation stores the session's conversation summary.

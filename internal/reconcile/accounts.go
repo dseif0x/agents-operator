@@ -104,9 +104,10 @@ func SignInAccounts(s *store.Session, accounts []*store.Account, profile *store.
 
 // credentialEnv adds the session's accounts to the Secret data:
 //
-//   - git: every HTTPS and SSH account (JSON, see runner.GitHTTPSCredential
-//     and runner.GitSSHKey), GH_TOKEN from the github.com HTTPS account,
-//     and the git identity;
+//   - git: every HTTPS and SSH account, or only the ones the session picked
+//     (gitAccount; JSON, see runner.GitHTTPSCredential and
+//     runner.GitSSHKey), GH_TOKEN from the github.com HTTPS account among
+//     them, and the git identity;
 //   - the sign-in accounts (SignInAccounts) in the CLIs' own variables, or
 //     as a login seed;
 //   - for OpenCode every provider account (ProviderKinds), for the shell
@@ -126,6 +127,9 @@ func credentialEnv(data map[string][]byte, s *store.Session, uc UserCredentials)
 	var https []runner.GitHTTPSCredential
 	var ssh []runner.GitSSHKey
 	for _, a := range usable {
+		if !gitAccount(s, a) {
+			continue
+		}
 		switch a.Kind {
 		case store.AcctGitHTTPS:
 			https = append(https, runner.GitHTTPSCredential{Host: a.Host, Username: a.Username, Token: string(uc.value(a))})
@@ -180,6 +184,15 @@ func credentialEnv(data map[string][]byte, s *store.Session, uc UserCredentials)
 		data[runner.EnvAIAccounts], _ = json.Marshal(described)
 	}
 	mcpEnv(data, s, uc)
+}
+
+// gitAccount reports whether the session gets the git account a: every one
+// by default, and only the ones it lists once it picks (Session.
+// PickGitAccounts). A listed account that was deleted since is simply not
+// among the owner's any more, so a pick never widens: with nothing left the
+// session has no git account at all.
+func gitAccount(s *store.Session, a *store.Account) bool {
+	return !s.PickGitAccounts || slices.Contains(s.GitAccounts, a.ID)
 }
 
 var mcpNameChars = regexp.MustCompile(`[^a-z0-9_-]+`)

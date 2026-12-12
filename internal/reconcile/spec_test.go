@@ -176,6 +176,65 @@ func TestBuildSecretScopesAIAccounts(t *testing.T) {
 	}
 }
 
+func TestBuildSecretPicksGitAccounts(t *testing.T) {
+	uc := testCredentials() // gh (HTTPS, github.com), any (HTTPS, *), ssh (SSH, *)
+	build := func(pick bool, ids ...string) map[string][]byte {
+		s := testSession()
+		s.PickGitAccounts, s.GitAccounts = pick, ids
+		return BuildSecret(s, testCfg(), "tok", uc).Data
+	}
+	hosts := func(d map[string][]byte) (https, ssh []string) {
+		var h []runner.GitHTTPSCredential
+		var k []runner.GitSSHKey
+		if v := d[runner.EnvGitHTTPS]; v != nil {
+			if err := json.Unmarshal(v, &h); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if v := d[runner.EnvGitSSH]; v != nil {
+			if err := json.Unmarshal(v, &k); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, c := range h {
+			https = append(https, c.Host)
+		}
+		for _, c := range k {
+			ssh = append(ssh, c.Host)
+		}
+		return https, ssh
+	}
+	// Without a pick the list means nothing: every account, as before.
+	d := build(false, "any")
+	if https, ssh := hosts(d); !slices.Equal(https, []string{"github.com", "*"}) || !slices.Equal(ssh, []string{"*"}) || string(d[runner.EnvGitHubToken]) != "v-gh" {
+		t.Fatalf("no pick: https %v ssh %v", https, ssh)
+	}
+	// A pick: those accounts and no other, GH_TOKEN only with the github.com one.
+	d = build(true, "any", "ssh")
+	if https, ssh := hosts(d); !slices.Equal(https, []string{"*"}) || !slices.Equal(ssh, []string{"*"}) {
+		t.Fatalf("pick any+ssh: https %v ssh %v", https, ssh)
+	}
+	if _, ok := d[runner.EnvGitHubToken]; ok || strings.Contains(string(d[runner.EnvGitHTTPS]), "v-gh") {
+		t.Fatal("the github.com token reached a session that did not pick it")
+	}
+	d = build(true, "gh")
+	if https, ssh := hosts(d); !slices.Equal(https, []string{"github.com"}) || ssh != nil || string(d[runner.EnvGitHubToken]) != "v-gh" || d[runner.EnvGitSSH] != nil {
+		t.Fatalf("pick gh: https %v ssh %v", https, ssh)
+	}
+	// Nothing picked, an account deleted since, or one that is no git
+	// account: no git account at all, never all of them. The identity
+	// stays, and so does the sign-in account.
+	for _, ids := range [][]string{nil, {"gone"}, {"oai"}} {
+		d = build(true, ids...)
+		if d[runner.EnvGitHTTPS] != nil || d[runner.EnvGitSSH] != nil || d[runner.EnvGitHubToken] != nil {
+			t.Fatalf("pick %v: git accounts in the Secret: %v", ids, d)
+		}
+		if string(d[runner.EnvGitUserEmail]) != "a@b.c" || string(d["CLAUDE_CODE_OAUTH_TOKEN"]) != "v-oat" {
+			t.Fatalf("pick %v: identity or sign-in lost: %v", ids, d)
+		}
+	}
+}
+
 func TestSelectAccount(t *testing.T) {
 	uc := testCredentials()
 	cases := []struct{ agent, pick, want string }{

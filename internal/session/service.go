@@ -139,6 +139,16 @@ type CreateRequest struct {
 	// tokens from the agent (the runner still clones with them). Default
 	// true; on an edit, absent keeps the current value.
 	GitCredentials *bool `json:"git_credentials"`
+	// PickGitAccounts true limits the session to the git accounts
+	// GitAccounts lists: ids of the owner's HTTPS token and SSH key
+	// accounts; an empty list is a choice too (no git account). The pod
+	// gets no other, so the runner clones with those alone. Default false:
+	// every git account the owner has, also ones added later; a list is
+	// refused then, so that it is never taken for a limit that is not in
+	// force. On an edit, absent keeps the current value of either; turning
+	// the pick off empties the list.
+	PickGitAccounts *bool     `json:"pick_git_accounts"`
+	GitAccounts     *[]string `json:"git_accounts"`
 	// ContextCompression has an OpenCode session compress its context with
 	// billion-context instead of OpenCode's own compaction. Default false;
 	// on an edit, absent keeps the current value.
@@ -594,6 +604,10 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 	if err := s.checkAIAccount(ctx, owner.ID, req.Agent, aiAccount); err != nil {
 		return nil, err
 	}
+	pickGit, gitAccounts, err := s.gitAccountPick(ctx, owner.ID, false, nil, req)
+	if err != nil {
+		return nil, err
+	}
 	var mcpServers, skills []string
 	if req.MCPServers != nil {
 		if mcpServers, err = s.checkMCPServers(ctx, owner.ID, *req.MCPServers); err != nil {
@@ -625,7 +639,7 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 		OwnerID: owner.ID, Name: req.Name, Agent: req.Agent, Repos: repos,
 		ImageTag: req.ImageTag, PVCSize: req.PVCSize, StorageClass: req.StorageClass, RuntimeClass: req.RuntimeClass, Resources: req.Resources,
 		NodeSelector: req.NodeSelector, Tolerations: req.Tolerations, Env: req.Env, Autonomous: autonomous,
-		NoGitCredentials: noGit, NoNotifications: noNotifications, Egress: req.Egress, Persona: req.Persona, AgentDefinition: req.AgentDefinition, K8sAccess: req.K8sAccess, K8sNamespaces: req.K8sNamespaces,
+		NoGitCredentials: noGit, PickGitAccounts: pickGit, GitAccounts: gitAccounts, NoNotifications: noNotifications, Egress: req.Egress, Persona: req.Persona, AgentDefinition: req.AgentDefinition, K8sAccess: req.K8sAccess, K8sNamespaces: req.K8sNamespaces,
 		AIAccount: aiAccount, ContextCompression: compression, Interface: iface, State: store.StateCreating,
 		MCPServers: mcpServers, Skills: skills, OriginID: req.origin, ProjectID: projectID,
 	}
@@ -696,6 +710,9 @@ func (s *Service) Update(ctx context.Context, owner *store.User, id string, req 
 	if req.GitCredentials != nil {
 		next.NoGitCredentials = !*req.GitCredentials
 	}
+	if next.PickGitAccounts, next.GitAccounts, err = s.gitAccountPick(ctx, owner.ID, sess.PickGitAccounts, sess.GitAccounts, req); err != nil {
+		return nil, err
+	}
 	if req.Notifications != nil {
 		next.NoNotifications = !*req.Notifications
 	}
@@ -765,6 +782,46 @@ func (s *Service) checkAIAccount(ctx context.Context, ownerID, agent, id string)
 		return &ValidationError{"ai_account is not an account " + agent + " can sign in with"}
 	}
 	return err
+}
+
+// gitAccountPick is a session's git account pick after a request: what it
+// had (pick and ids; false and nil for a new session), changed by what the
+// request sends. A list the request sends is validated: the owner's git
+// accounts, each once. An id the session had already whose account is gone
+// since is dropped rather than refused, so sending back what a GET returned
+// always works. A list the request does not send stays as it is, such ids
+// included; a start skips them.
+func (s *Service) gitAccountPick(ctx context.Context, ownerID string, pick bool, ids []string, req CreateRequest) (bool, []string, error) {
+	if req.PickGitAccounts != nil {
+		pick = *req.PickGitAccounts
+	}
+	if !pick {
+		if req.GitAccounts != nil && len(*req.GitAccounts) > 0 {
+			return false, nil, &ValidationError{"git_accounts needs pick_git_accounts: without it the session gets every git account"}
+		}
+		return false, []string{}, nil
+	}
+	if req.GitAccounts == nil {
+		return true, nonNil(ids), nil
+	}
+	out := []string{}
+	for _, id := range *req.GitAccounts {
+		if slices.Contains(out, id) {
+			continue
+		}
+		a, err := s.Store.Accounts().Get(ctx, ownerID, id)
+		if errors.Is(err, store.ErrNotFound) && slices.Contains(ids, id) {
+			continue
+		}
+		if errors.Is(err, store.ErrNotFound) || (err == nil && !store.GitAccountKind(a.Kind)) {
+			return false, nil, &ValidationError{"git_accounts lists something that is not one of your git accounts"}
+		}
+		if err != nil {
+			return false, nil, err
+		}
+		out = append(out, id)
+	}
+	return true, out, nil
 }
 
 // checkMCPServers validates the MCP server accounts a session gets: the
@@ -1312,6 +1369,10 @@ type View struct {
 	Env            map[string]string   `json:"env"`
 	Autonomous     bool                `json:"autonomous"`
 	GitCredentials bool                `json:"git_credentials"`
+	// PickGitAccounts: the session gets only the git accounts GitAccounts
+	// lists by id; false is every git account of the owner's.
+	PickGitAccounts bool     `json:"pick_git_accounts"`
+	GitAccounts     []string `json:"git_accounts"`
 	// ContextCompression: billion-context instead of OpenCode's compaction.
 	ContextCompression bool   `json:"context_compression"`
 	Interface          string `json:"interface"`
@@ -1369,7 +1430,7 @@ func (s *Service) View(sess *store.Session) View {
 		ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Repos: sess.Repos,
 		ImageTag: sess.ImageTag, PVCSize: sess.PVCSize, StorageClass: sess.StorageClass, RuntimeClass: sess.RuntimeClass, Resources: sess.Resources,
 		NodeSelector: sess.NodeSelector, Tolerations: sess.Tolerations, Env: sess.Env, Autonomous: sess.Autonomous,
-		GitCredentials: !sess.NoGitCredentials, Notifications: !sess.NoNotifications, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
+		GitCredentials: !sess.NoGitCredentials, PickGitAccounts: sess.PickGitAccounts, GitAccounts: nonNil(sess.GitAccounts), Notifications: !sess.NoNotifications, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
 		AIAccount: sess.AIAccount, MCPServers: nonNil(sess.MCPServers), Skills: nonNil(sess.Skills), Interface: cmp.Or(sess.Interface, store.InterfaceTerminal), Conversation: sess.Conversation, State: sess.State, StateReason: sess.StateReason, CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
 		LastAttachedAt: sess.LastAttachedAt, LastOutputAt: sess.LastOutputAt, PodName: reconcile.ObjectName(sess.ID),
 	}

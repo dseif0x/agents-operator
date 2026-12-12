@@ -27,14 +27,15 @@ type DuplicateRequest struct {
 // sessions: the agent, repositories, image, volume size and storage class,
 // resources and scheduling, Kubernetes and local network access,
 // environment, persona and agent definition, AI account, MCP servers,
-// skills, autonomy, git credentials, notifications, context compression
-// and interface. It gets a handle, volume, conversation and runner token of
-// its own, and starts like any new session. The copy is made here, from
-// the stored row, so nothing of it (environment values included) passes
-// through the client. Account, MCP server and skill references the owner
-// has deleted since are dropped, as a start of the source ignores them.
-// The copy joins the source's family (store.Session.OriginID) and its
-// project.
+// skills, autonomy, git credentials and the git accounts picked,
+// notifications, context compression and interface. It gets a handle,
+// volume, conversation and runner token of its own, and starts like any new
+// session. The copy is made here, from the stored row, so nothing of it
+// (environment values included) passes through the client. Account, MCP
+// server and skill references the owner has deleted since are dropped, as a
+// start of the source ignores them (a session that picks its git accounts
+// keeps picking, with those that are left). The copy joins the source's
+// family (store.Session.OriginID) and its project.
 //
 // Not copied: the workspace and the conversation (the new session clones
 // its repositories into an empty volume), the model picked in the
@@ -90,6 +91,10 @@ func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Se
 	if err != nil {
 		return CreateRequest{}, err
 	}
+	gitAccounts, err := s.liveAccounts(ctx, ownerID, src.GitAccounts, store.AcctGitHTTPS, store.AcctGitSSH)
+	if err != nil {
+		return CreateRequest{}, err
+	}
 	skills, err := s.liveSkills(ctx, ownerID, src.Skills)
 	if err != nil {
 		return CreateRequest{}, err
@@ -109,6 +114,8 @@ func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Se
 		Env:                maps.Clone(src.Env),
 		Autonomous:         &src.Autonomous,
 		GitCredentials:     &gitCredentials,
+		PickGitAccounts:    &src.PickGitAccounts,
+		GitAccounts:        &gitAccounts,
 		ContextCompression: &src.ContextCompression,
 		Notifications:      &notifications,
 		Interface:          &iface,
@@ -130,9 +137,9 @@ func cloneResources(r config.Resources) config.Resources {
 	return r
 }
 
-// liveAccounts keeps the ids that are still accounts of the owner's of the
-// given kind.
-func (s *Service) liveAccounts(ctx context.Context, ownerID string, ids []string, kind string) ([]string, error) {
+// liveAccounts keeps the ids that are still accounts of the owner's of one
+// of the given kinds.
+func (s *Service) liveAccounts(ctx context.Context, ownerID string, ids []string, kinds ...string) ([]string, error) {
 	out := []string{}
 	for _, id := range ids {
 		a, err := s.Store.Accounts().Get(ctx, ownerID, id)
@@ -142,7 +149,7 @@ func (s *Service) liveAccounts(ctx context.Context, ownerID string, ids []string
 		if err != nil {
 			return nil, err
 		}
-		if a.Kind == kind {
+		if slices.Contains(kinds, a.Kind) {
 			out = append(out, id)
 		}
 	}
