@@ -561,6 +561,24 @@ type acpUpdate struct {
 	Size *int64 `json:"size"`
 }
 
+// closeStreamed marks the given open text/thinking blocks done and forgets them.
+// ACP streams deltas but never signals a block's end mid-turn, so when a block
+// is superseded (a thought after answer text, or a tool call) it must be closed
+// here or the UI keeps the spinner/cursor on it until the whole turn ends. Call
+// with a.mu held; emit the returned events after unlocking.
+func (a *ACP) closeStreamed(turn string, keys ...*string) []Event {
+	var evs []Event
+	for _, kp := range keys {
+		if *kp == "" {
+			continue
+		}
+		evs = append(evs, Event{Type: EventItem, Turn: turn, Item: &Item{Key: *kp, Kind: a.streamed[*kp], Status: StatusDone}})
+		delete(a.streamed, *kp)
+		*kp = ""
+	}
+	return evs
+}
+
 func (a *ACP) update(raw json.RawMessage) {
 	var p struct {
 		Update acpUpdate `json:"update"`
@@ -583,27 +601,27 @@ func (a *ACP) update(raw json.RawMessage) {
 		}
 		kind := KindText
 		a.mu.Lock()
-		key := &a.textKey
+		key, other := &a.textKey, &a.thinkKey
 		if u.SessionUpdate == "agent_thought_chunk" {
-			kind, key = KindThinking, &a.thinkKey
+			kind, key, other = KindThinking, &a.thinkKey, &a.textKey
 		}
+		// A thought ends the answer text before it and vice versa: close the
+		// block of the other kind (marking it done) before continuing this one.
+		closed := a.closeStreamed(turn, other)
 		if *key == "" {
 			a.keySeq++
 			*key = fmt.Sprintf("%s-%s%d", turn, kind[:2], a.keySeq)
 		}
 		k := *key
 		a.streamed[k] = kind
-		// A thought ends the answer text before it and vice versa.
-		if kind == KindText {
-			a.thinkKey = ""
-		} else {
-			a.textKey = ""
-		}
 		a.mu.Unlock()
+		for _, ev := range closed {
+			a.emit(ev)
+		}
 		a.emit(Event{Type: EventItem, Turn: turn, Item: &Item{Key: k, Kind: kind, Status: StatusRunning, Text: c.Text, Delta: true}})
 	case "tool_call", "tool_call_update":
 		a.mu.Lock()
-		a.textKey, a.thinkKey = "", ""
+		closed := a.closeStreamed(turn, &a.textKey, &a.thinkKey)
 		t := a.tools[u.ToolCallID]
 		if t == nil {
 			t = &Tool{Name: u.Kind, Kind: acpToolKind(u.Kind)}
@@ -635,6 +653,9 @@ func (a *ACP) update(raw json.RawMessage) {
 			delete(a.tools, u.ToolCallID)
 		}
 		a.mu.Unlock()
+		for _, ev := range closed {
+			a.emit(ev)
+		}
 		a.emit(Event{Type: EventItem, Turn: turn, Item: &Item{Key: u.ToolCallID, Kind: KindTool, Status: status, Tool: &cp}})
 	case "plan":
 		var b strings.Builder
