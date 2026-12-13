@@ -124,7 +124,7 @@ The chart is then available at `https://dseif0x.github.io/agents-operator/`.
 
 ## Runner image contents
 
-`debian:bookworm-slim` + Node 22 + `@anthropic-ai/claude-code`, `opencode-ai`, `@openai/codex` (versions are build args: `CLAUDE_CODE_VERSION`, `OPENCODE_VERSION`, `CODEX_VERSION`; the release workflow passes the current version of each, so the npm layer is cached until one changes; `latest` in a local build), git, `gh`, openssh-client, ripgrep, tmux, curl, jq, tini. User `agent` UID 1000, HOME `/workspace/home`, repositories under `/workspace/<name>`.
+`debian:bookworm-slim` + Node 22 + `@anthropic-ai/claude-code`, `opencode-ai`, `@openai/codex` (versions are build args: `CLAUDE_CODE_VERSION`, `OPENCODE_VERSION`, `CODEX_VERSION`; the release workflow passes the current version of each, so the npm layer is cached until one changes; `latest` in a local build), git, `gh`, openssh-client, ripgrep, tmux, curl, jq, tini, libsecret (for npm packages built on keytar, such as MCP servers that use MSAL). User `agent` UID 1000, HOME `/workspace/home`, repositories under `/workspace/<name>`.
 
 The root filesystem is read-only in the pod; `/tmp` is an emptyDir and everything the agent writes goes to the PVC.
 

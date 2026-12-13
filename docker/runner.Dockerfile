@@ -23,10 +23,14 @@ ARG TARGETARCH
 ARG NODE_VERSION=22.22.2
 
 ENV DEBIAN_FRONTEND=noninteractive
+# libsecret-1-0: npm packages built on keytar (MSAL's token cache, and with it
+# MCP servers such as @azure-devops/mcp) load libsecret-1.so.0 when they start
+# and exit at once without it, also when they never open a keyring. The agent
+# cannot install it later: it is not root and the root filesystem is read-only.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client ripgrep tmux jq tini xz-utils procps less \
-      python3 build-essential locales \
+      python3 build-essential locales libsecret-1-0 \
  && sed -i 's/^# *C.UTF-8/C.UTF-8/' /etc/locale.gen && locale-gen \
  && rm -rf /var/lib/apt/lists/*
 
