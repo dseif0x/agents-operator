@@ -596,6 +596,7 @@ export const api = {
   /** Move an agent into a project ("" for none); nothing else changes and nothing restarts. */
   setSessionNotifications: (id: string, on: boolean) => request<Session>("PUT", `/sessions/${id}/notifications`, { notifications: on }),
   setSessionProject: (id: string, projectId: string) => request<Session>("PUT", `/sessions/${id}/project`, { project_id: projectId || null }),
+  ungroupSession: (id: string) => request<Session>("POST", `/sessions/${id}/ungroup`),
   deleteChat: (id: string) => request<{ ok: boolean }>("DELETE", `/chats/${id}`),
   addChatMember: (id: string, sessionId: string) => request<Chat>("POST", `/chats/${id}/members`, { session_id: sessionId }),
   removeChatMember: (id: string, sessionId: string) => request<Chat>("DELETE", `/chats/${id}/members/${sessionId}`),

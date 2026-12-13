@@ -191,3 +191,46 @@ func TestCopyName(t *testing.T) {
 		}
 	}
 }
+
+// Ungroup dissolves the cosmetic duplicate family: it clears OriginID on the
+// source and all its copies, so each session stands on its own. It can be
+// triggered from any member of the family and is a no-op on a lone session.
+func TestUngroupSession(t *testing.T) {
+	svc, _, u := newService(t)
+	ctx := context.Background()
+	src, err := svc.Create(ctx, u, CreateRequest{Name: "reviewer", Agent: "claude", PVCSize: "5Gi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dup1, err := svc.Duplicate(ctx, u, src.ID, DuplicateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dup2, err := svc.Duplicate(ctx, u, src.ID, DuplicateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dup1.OriginID != src.ID || dup2.OriginID != src.ID {
+		t.Fatalf("copies not grouped: %q %q (want %q)", dup1.OriginID, dup2.OriginID, src.ID)
+	}
+
+	// Ungroup from a copy, not the source: the whole family is dissolved.
+	if _, err := svc.UngroupSession(ctx, u, dup1.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{src.ID, dup1.ID, dup2.ID} {
+		got, err := svc.Get(ctx, u.ID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OriginID != "" {
+			t.Fatalf("session %s still grouped: origin %q", id, got.OriginID)
+		}
+	}
+
+	// Ungrouping an already-standalone session changes nothing and does not error.
+	again, err := svc.UngroupSession(ctx, u, src.ID)
+	if err != nil || again.OriginID != "" {
+		t.Fatalf("no-op ungroup: origin %q, err %v", again.OriginID, err)
+	}
+}

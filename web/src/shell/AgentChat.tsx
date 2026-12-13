@@ -966,6 +966,11 @@ function SessionMenu({ session }: { session: Session }) {
           <button onClick={() => act(() => duplicateAgent(session))}>
             <Icon name="copy" size={16} /> Duplicate agent
           </button>
+          {session.origin_id && (
+            <button onClick={() => act(() => api.ungroupSession(session.id))} title="Remove this agent and its duplicates from their group">
+              <Icon name="scissors" size={16} /> Ungroup
+            </button>
+          )}
           <button onClick={() => setMoving(true)} disabled={session.state === "deleting"}>
             <Icon name="folder" size={16} /> Move to project…
           </button>

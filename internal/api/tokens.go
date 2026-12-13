@@ -315,6 +315,7 @@ var tokenRoutes = map[string]tokenAccess{
 	"DELETE /api/v1/projects/{id}":            tokenUser,
 	"PUT /api/v1/sessions/{id}/project":       tokenUser,
 	"PUT /api/v1/sessions/{id}/notifications": tokenUser,
+	"POST /api/v1/sessions/{id}/ungroup":      tokenUser,
 }
 
 // restricted reports whether the request signed in with a token that is

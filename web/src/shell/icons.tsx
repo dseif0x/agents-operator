@@ -97,6 +97,13 @@ const paths: Record<string, JSX.Element> = {
       <path d="M20 21a8 8 0 0 0-16 0" />
     </>
   ),
+  scissors: (
+    <>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12" />
+    </>
+  ),
   copy: (
     <>
       <rect width="13" height="13" x="9" y="9" rx="2" />

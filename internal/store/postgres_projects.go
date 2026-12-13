@@ -105,6 +105,25 @@ func (r pgSessions) SetNotifications(ctx context.Context, id string, on bool) (*
 	return s, err
 }
 
+// Ungroup clears origin_id on the owner's sessions whose origin_id is
+// originKey (the duplicates of that family), returning those it changed.
+func (r pgSessions) Ungroup(ctx context.Context, ownerID, originKey string) ([]*Session, error) {
+	rows, err := r.pool.Query(ctx, `UPDATE sessions SET origin_id=NULL WHERE owner_id::text=$1 AND origin_id::text=$2 RETURNING `+sessionCols, ownerID, originKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Session
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sess)
+	}
+	return out, rows.Err()
+}
+
 // SetProject moves a chat into a project ("" takes it out).
 func (r pgChats) SetProject(ctx context.Context, id, projectID string) error {
 	tag, err := r.pool.Exec(ctx, `UPDATE chats SET project_id=$2 WHERE id::text=$1`, id, nullable(projectID))
