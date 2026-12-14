@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -163,6 +164,27 @@ func (s *Service) SetSessionNotifications(ctx context.Context, owner *store.User
 	}
 	s.SessionChanged(ctx, updated)
 	return updated, nil
+}
+
+// UngroupSession dissolves the cosmetic duplicate group a session belongs to.
+// Duplicates share an OriginID, which only draws the family bracket in the UI;
+// this clears OriginID on every session in that family so each stands alone.
+// A session with no OriginID (already standalone) is a no-op. Returns the
+// clicked session as it now is.
+func (s *Service) UngroupSession(ctx context.Context, owner *store.User, id string) (*store.Session, error) {
+	sess, err := s.Get(ctx, owner.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	key := cmp.Or(sess.OriginID, sess.ID)
+	changed, err := s.Store.Sessions().Ungroup(ctx, owner.ID, key)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range changed {
+		s.SessionChanged(ctx, c)
+	}
+	return s.Get(ctx, owner.ID, id)
 }
 
 func (s *Service) SetSessionProject(ctx context.Context, owner *store.User, id, projectID string) (*store.Session, error) {

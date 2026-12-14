@@ -14,6 +14,7 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/projects/{id}", s.deleteProject)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/project", s.setSessionProject)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/notifications", s.setSessionNotifications)
+	mux.HandleFunc("POST /api/v1/sessions/{id}/ungroup", s.ungroupSession)
 }
 
 // setSessionNotifications: {"notifications": true|false}, only that setting
@@ -31,6 +32,17 @@ func (s *Server) setSessionNotifications(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	sess, err := s.Sessions.SetSessionNotifications(r.Context(), principal(r).User, r.PathValue("id"), *in.Notifications)
+	if err != nil {
+		s.mapErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Sessions.View(sess))
+}
+
+// ungroupSession dissolves the cosmetic duplicate group a session is in: it
+// clears OriginID on the whole family so each session stands on its own.
+func (s *Server) ungroupSession(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.Sessions.UngroupSession(r.Context(), principal(r).User, r.PathValue("id"))
 	if err != nil {
 		s.mapErr(w, err)
 		return

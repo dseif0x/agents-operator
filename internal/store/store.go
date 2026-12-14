@@ -337,6 +337,9 @@ type Sessions interface {
 	// SetNotifications turns a session's push notifications on or off
 	// (no_notifications) without touching anything else.
 	SetNotifications(ctx context.Context, id string, on bool) (*Session, error)
+	// Ungroup clears origin_id on an owner's sessions whose origin_id is
+	// originKey (the duplicates of a family), returning the ones it changed.
+	Ungroup(ctx context.Context, ownerID, originKey string) ([]*Session, error)
 }
 
 // Credentials is the legacy user_credentials aggregate, kept for the

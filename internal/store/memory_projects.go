@@ -139,6 +139,19 @@ func (r memSessions) SetNotifications(_ context.Context, id string, on bool) (*S
 	return copySession(s), nil
 }
 
+func (r memSessions) Ungroup(_ context.Context, ownerID, originKey string) ([]*Session, error) {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	var out []*Session
+	for _, s := range r.m.sessions {
+		if s.OwnerID == ownerID && s.OriginID == originKey {
+			s.OriginID = ""
+			out = append(out, copySession(s))
+		}
+	}
+	return out, nil
+}
+
 func (r memChats) SetProject(_ context.Context, id, projectID string) error {
 	// Memory's lock before the chats' one, as in memProjects.Delete.
 	r.m.mu.Lock()
