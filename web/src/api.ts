@@ -508,6 +508,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/** Largest file one message may carry (agent conversations and chats); the
+ * hub's session.MaxChatFileBytes, checked here first so a too-large file is
+ * refused before it is uploaded. */
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+
 export const api = {
   login: (username: string, password: string) =>
     request<{ user: User; csrf: string }>("POST", "/auth/login", { username, password }),

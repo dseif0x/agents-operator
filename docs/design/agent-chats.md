@@ -207,4 +207,4 @@ What 2.0.0 does differently from the text above:
 - **Code blocks** are not syntax-highlighted.
 - **Browser notifications** and chat templates are not there yet.
 - **Codex and OpenCode** get messages while busy only once idle (no hook to hand them over mid-turn).
-- **Files of any type** (2.1): besides images, a message can carry any file up to 10 MiB. Images are shown inline; other files are downloads (never rendered by the browser) and reach agents as `~/chats/<chat>/<message>-<n>-<name>`.
+- **Files of any type** (2.1): besides images, a message can carry any file up to 50 MiB (10 MiB until v3.15.4). Images are shown inline; other files are downloads (never rendered by the browser) and reach agents as `~/chats/<chat>/<message>-<n>-<name>`.

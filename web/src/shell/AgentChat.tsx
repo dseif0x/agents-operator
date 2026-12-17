@@ -2,7 +2,7 @@
 // folded per turn, the queue, and the composer.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
-import { api, subscribeChats, subscribeItems, type Chat, type ConvItem, type Session } from "../api";
+import { api, MAX_FILE_BYTES, subscribeChats, subscribeItems, type Chat, type ConvItem, type Session } from "../api";
 import { newProjectPrompt, useProjects } from "../projects";
 import { Link, navigate } from "../router";
 import { copyCode, renderMessage } from "../markdown";
@@ -654,6 +654,13 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
   }, [files, session.id]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // At most 5 files, each up to MAX_FILE_BYTES (the hub refuses larger ones).
+  const addFiles = (list: File[]) => {
+    const big = list.find((f) => f.size > MAX_FILE_BYTES);
+    if (big) setErr(`${big.name} is larger than ${MAX_FILE_BYTES >> 20} MB`);
+    const ok = list.filter((f) => f.size > 0 && f.size <= MAX_FILE_BYTES);
+    if (ok.length) setFiles((cur) => [...cur, ...ok].slice(0, 5));
+  };
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -813,8 +820,7 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
                 multiple
                 hidden
                 onChange={(e) => {
-                  const list = Array.from((e.target as HTMLInputElement).files ?? []);
-                  setFiles((cur) => [...cur, ...list].slice(0, 5));
+                  addFiles(Array.from((e.target as HTMLInputElement).files ?? []));
                   (e.target as HTMLInputElement).value = "";
                 }}
               />
@@ -828,7 +834,7 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
                   const pasted = Array.from(e.clipboardData?.files ?? []);
                   if (pasted.length) {
                     e.preventDefault();
-                    setFiles((cur) => [...cur, ...pasted].slice(0, 5));
+                    addFiles(pasted);
                   }
                 }}
                 onKeyDown={(e) => {
