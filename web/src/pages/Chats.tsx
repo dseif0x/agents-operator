@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { api, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type ChatMember, type ChatMessage, type Session, type User } from "../api";
+import { api, MAX_FILE_BYTES, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type ChatMember, type ChatMessage, type Session, type User } from "../api";
 import { Nav } from "../components/Nav";
 import { ProjectSelect } from "../components/ProjectSelect";
 import { AgentPicks } from "../components/AgentPicks";
@@ -694,9 +694,9 @@ function Composer(props: { chat: Chat; replyTo: ChatMessage | null; onCancelRepl
 
   const addFiles = (list: FileList | File[] | null) => {
     const picked = Array.from(list ?? []);
-    const big = picked.find((f) => f.size > 10 * 1024 * 1024);
-    if (big) setError(`${big.name} is larger than 10 MB`);
-    const ok = picked.filter((f) => f.size > 0 && f.size <= 10 * 1024 * 1024);
+    const big = picked.find((f) => f.size > MAX_FILE_BYTES);
+    if (big) setError(`${big.name} is larger than ${MAX_FILE_BYTES >> 20} MB`);
+    const ok = picked.filter((f) => f.size > 0 && f.size <= MAX_FILE_BYTES);
     if (ok.length) setFiles((cur) => [...cur, ...ok].slice(0, 5));
   };
 

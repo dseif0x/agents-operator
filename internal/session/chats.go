@@ -46,9 +46,13 @@ const (
 
 // Limits.
 const (
-	MaxChatText        = 32 << 10
-	MaxChatFiles       = 5
-	MaxChatFileBytes   = 10 << 20
+	MaxChatText  = 32 << 10
+	MaxChatFiles = 5
+	// MaxChatFileBytes bounds one attached file (agent conversations and
+	// chats). The runner fetches each file in a frame of its own
+	// (OpInputFile / OpAttachment), whose base64 must fit
+	// runner.UplinkMaxFrame (80 MiB): 50 MiB -> ~67 MiB.
+	MaxChatFileBytes   = 50 << 20
 	ChatFileQuota      = 2 << 30 // per owner
 	MaxChatName        = 80
 	MaxChatDescription = 4 << 10
