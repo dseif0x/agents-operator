@@ -50,7 +50,11 @@ type Session struct {
 	Adopt func() (ref string, history []Event)
 	// ClaimInput asks the hub whether a queued input may be sent now.
 	ClaimInput func(ctx context.Context, id string) (bool, error)
-	Log        *slog.Logger
+	// KeepAlive is called about once a minute while a turn runs (and does
+	// not wait for the owner), with the model in use: a model server that
+	// stops idle models then keeps this one while a tool runs for long.
+	KeepAlive func(ctx context.Context, model string)
+	Log       *slog.Logger
 
 	mu       sync.Mutex
 	driver   Driver
@@ -75,6 +79,30 @@ type Session struct {
 	memories []Note
 	memVer   string // of memories
 	memSent  string // the version the agent has
+	model    string // the model in use, as the CLI names it
+}
+
+// keepAliveEvery is how often KeepAlive is called during a turn.
+var keepAliveEvery = time.Minute
+
+// keepAlive calls KeepAlive for as long as turn runs.
+func (s *Session) keepAlive(turn string) {
+	t := time.NewTicker(keepAliveEvery)
+	defer t.Stop()
+	for range t.C {
+		s.mu.Lock()
+		running, waiting, model := s.turn == turn, len(s.requests) > 0, s.model
+		s.mu.Unlock()
+		if !running {
+			return
+		}
+		if waiting || model == "" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		s.KeepAlive(ctx, model)
+		cancel()
+	}
 }
 
 // Note is one of the agent's memories.
@@ -603,6 +631,9 @@ func (s *Session) handle(ev Event) {
 		s.text = map[string]*strings.Builder{}
 		s.tools = map[string]string{}
 		s.setActivity(runner.ActivityThinking, "", "")
+		if s.KeepAlive != nil {
+			go s.keepAlive(s.turn)
+		}
 		sent := s.turnSent
 		s.turnSent = nil
 		defer func() {
@@ -671,6 +702,9 @@ func (s *Session) handle(ev Event) {
 	case EventInfo:
 		if ev.Info != nil && ev.Info.Ref != "" {
 			s.saveRef(ev.Info.Ref)
+		}
+		if ev.Info != nil && ev.Info.Model != "" {
+			s.model = ev.Info.Model
 		}
 	case EventRequest:
 		if ev.Request != nil {
