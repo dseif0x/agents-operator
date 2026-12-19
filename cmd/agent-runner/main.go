@@ -135,6 +135,9 @@ func run() int {
 		if *agent == runner.AgentClaude {
 			conv.Adopt = func() (string, []convo.Event) { return convo.AdoptClaude(ws.HomeDir(), ws.WorkDir()) }
 		}
+		if k := newKeepAliver(ws.Env(), log.With("part", "keepalive")); k != nil {
+			conv.KeepAlive = k.Keep
+		}
 		chat.Convo = conv
 	} else if *agent == runner.AgentClaude {
 		// Only Claude Code reports through hooks; its Stop hook can take
