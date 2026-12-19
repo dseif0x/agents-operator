@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -148,6 +149,8 @@ export const AgentsOperatorUnjailedReasoning = async () => ({
 type endpointModel struct {
 	ID              string
 	Context, Output int
+	// Vision: the endpoint says the model takes images.
+	Vision bool
 }
 
 // modelIDs is ids as endpointModels without limits.
@@ -167,6 +170,34 @@ var (
 	contextFields = []string{"max_input_tokens", "context_length", "context_window", "max_model_len"}
 	outputFields  = []string{"max_output_tokens"}
 )
+
+// takesImages reports whether a /models entry says the model reads images.
+// The OpenAI format has no field for it either. OpenRouter:
+// architecture.input_modalities, others: supports_vision,
+// capabilities.vision or a modalities list. (LiteLLM: liteLLMVisionModels.)
+func takesImages(m map[string]any) bool {
+	if v, _ := m["supports_vision"].(bool); v {
+		return true
+	}
+	if c, ok := m["capabilities"].(map[string]any); ok {
+		if v, _ := c["vision"].(bool); v {
+			return true
+		}
+	}
+	lists := []any{m["input_modalities"], m["modalities"]}
+	if a, ok := m["architecture"].(map[string]any); ok {
+		lists = append(lists, a["input_modalities"])
+	}
+	for _, l := range lists {
+		items, _ := l.([]any)
+		for _, it := range items {
+			if s, _ := it.(string); s == "image" {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // firstPositive is the first of fields that m holds as a positive number.
 func firstPositive(m map[string]any, fields []string) int {
@@ -208,10 +239,49 @@ var fetchModels = func(kind, baseURL, key string) []endpointModel {
 	var models []endpointModel
 	for _, m := range list.Data {
 		if id, _ := m["id"].(string); id != "" && len(id) <= 200 {
-			models = append(models, endpointModel{ID: id, Context: firstPositive(m, contextFields), Output: firstPositive(m, outputFields)})
+			models = append(models, endpointModel{ID: id, Context: firstPositive(m, contextFields), Output: firstPositive(m, outputFields), Vision: takesImages(m)})
+		}
+	}
+	if kind != store.AcctAnthropicAPIKey {
+		seeing := liteLLMVisionModels(baseURL, key)
+		for i := range models {
+			models[i].Vision = models[i].Vision || seeing[models[i].ID]
 		}
 	}
 	return models
+}
+
+// liteLLMVisionModels are the models a LiteLLM proxy marks as taking images.
+// Its /models has the token limits but not this; GET <base>/model/info lists
+// every model with its model_info (supports_vision). Other servers answer
+// 404, which gives an empty set.
+func liteLLMVisionModels(baseURL, key string) map[string]bool {
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(baseURL, "/")+"/model/info", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var list struct {
+		Data []struct {
+			Name string         `json:"model_name"`
+			Info map[string]any `json:"model_info"`
+		} `json:"data"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&list) != nil {
+		return nil
+	}
+	seeing := map[string]bool{}
+	for _, m := range list.Data {
+		if v, _ := m.Info["supports_vision"].(bool); v && m.Name != "" {
+			seeing[m.Name] = true
+		}
+	}
+	return seeing
 }
 
 // Model lists used when an Anthropic or OpenAI account other than the
@@ -288,7 +358,15 @@ func providerModels(list []endpointModel, known map[string]int) map[string]any {
 	models := map[string]any{}
 	for _, m := range list {
 		ctx, out := modelLimits(m, known)
-		models[m.ID] = map[string]any{"name": m.ID, "limit": map[string]any{"context": ctx, "output": out}}
+		entry := map[string]any{"name": m.ID, "limit": map[string]any{"context": ctx, "output": out}}
+		if m.Vision {
+			// Without these OpenCode takes a configured model for text only:
+			// its read tool then refuses image files and pasted images are
+			// left out of the request.
+			entry["attachment"] = true
+			entry["modalities"] = map[string]any{"input": []string{"text", "image"}, "output": []string{"text"}}
+		}
+		models[m.ID] = entry
 	}
 	return models
 }

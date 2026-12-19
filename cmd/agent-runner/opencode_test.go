@@ -329,6 +329,13 @@ func TestUnjailedModelSizes(t *testing.T) {
 
 func TestFetchModelsLimits(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/model/info" && r.Header.Get("Authorization") == "Bearer k" {
+			// LiteLLM's list with model_info: where it says which models take images
+			_, _ = w.Write([]byte(`{"data":[{"model_name":"qwen","model_info":{"supports_vision":false}},
+				{"model_name":"plain","litellm_params":{"model":"openai/x"},"model_info":{"supports_vision":true,"max_input_tokens":5}},
+				{"model_name":"gone","model_info":{"supports_vision":true}}]}`))
+			return
+		}
 		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer k" {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
@@ -337,6 +344,9 @@ func TestFetchModelsLimits(t *testing.T) {
 		// with nonsense.
 		_, _ = w.Write([]byte(`{"data":[
 			{"id":"qwen","object":"model","max_input_tokens":131072,"max_output_tokens":null},
+			{"id":"eyes","max_input_tokens":262144,"supports_vision":true},
+			{"id":"router/eyes","architecture":{"input_modalities":["text","image"]}},
+			{"id":"blind","supports_vision":false,"capabilities":{"vision":false},"modalities":["text"]},
 			{"id":"router/model","context_length":200000},
 			{"id":"vllm-model","max_model_len":32768},
 			{"id":"plain"},
@@ -345,7 +355,7 @@ func TestFetchModelsLimits(t *testing.T) {
 	}))
 	defer srv.Close()
 	got := fetchModels(store.AcctOpenAICompatible, srv.URL+"/v1/", "k")
-	want := []endpointModel{{ID: "qwen", Context: 131072}, {ID: "router/model", Context: 200000}, {ID: "vllm-model", Context: 32768}, {ID: "plain"}, {ID: "odd"}}
+	want := []endpointModel{{ID: "qwen", Context: 131072}, {ID: "eyes", Context: 262144, Vision: true}, {ID: "router/eyes", Vision: true}, {ID: "blind"}, {ID: "router/model", Context: 200000}, {ID: "vllm-model", Context: 32768}, {ID: "plain", Vision: true}, {ID: "odd"}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("models = %+v", got)
 	}
@@ -389,5 +399,19 @@ func TestOpenCodeContextCompression(t *testing.T) {
 	}
 	if vars["ACP_AUTO_UPDATE"] != "0" || vars["BILI_ADVISORY_CHECK"] != "0" {
 		t.Fatalf("update switches: %q %q", vars["ACP_AUTO_UPDATE"], vars["BILI_ADVISORY_CHECK"])
+	}
+}
+
+func TestProviderModelsVision(t *testing.T) {
+	models := providerModels([]endpointModel{{ID: "eyes", Context: 1000, Vision: true}, {ID: "blind", Context: 1000}}, nil)
+	eyes, blind := models["eyes"].(map[string]any), models["blind"].(map[string]any)
+	if eyes["attachment"] != true {
+		t.Fatalf("a model that takes images: %+v", eyes)
+	}
+	if in := eyes["modalities"].(map[string]any)["input"].([]string); !slices.Contains(in, "image") {
+		t.Fatalf("input modalities = %v", in)
+	}
+	if _, ok := blind["attachment"]; ok || blind["modalities"] != nil {
+		t.Fatalf("a text model: %+v", blind)
 	}
 }
