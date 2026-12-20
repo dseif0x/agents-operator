@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ type memConvData struct {
 	items  []*ConvItem
 	inputs []*ConvInput
 	files  map[string]*ConvFile
+	fileAt map[string]time.Time // when a file was stored
 }
 
 // Conversations returns the conversation aggregate.
@@ -138,6 +140,7 @@ func (r memConversations) AddInput(_ context.Context, in *ConvInput) error {
 		f.InputID, f.SessionID = in.ID, in.SessionID
 		cp := *f
 		r.d.files[f.ID] = &cp
+		r.d.stamp(f.ID)
 	}
 	stored := *in
 	stored.Files = append([]ConvFile(nil), in.Files...)
@@ -153,7 +156,52 @@ func (r memConversations) AddFile(_ context.Context, f *ConvFile) error {
 	}
 	cp := *f
 	r.d.files[f.ID] = &cp
+	r.d.stamp(f.ID)
 	return nil
+}
+
+func (d *memConvData) stamp(id string) {
+	if d.fileAt == nil {
+		d.fileAt = map[string]time.Time{}
+	}
+	d.fileAt[id] = time.Now()
+}
+
+func (r memConversations) ExpireFiles(_ context.Context, before time.Time) (int, int64, error) {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	gone := map[string]bool{}
+	var bytes int64
+	for id, f := range r.d.files {
+		if f.Expired || !r.d.fileAt[id].Before(before) {
+			continue
+		}
+		bytes += int64(f.Size)
+		f.Expired, f.Data = true, nil
+		gone[id] = true
+	}
+	if len(gone) == 0 {
+		return 0, 0, nil
+	}
+	for _, it := range r.d.items {
+		var data map[string]any
+		if json.Unmarshal(it.Data, &data) != nil {
+			continue
+		}
+		files, _ := data["files"].([]any)
+		changed := false
+		for _, f := range files {
+			if m, ok := f.(map[string]any); ok {
+				if id, _ := m["id"].(string); gone[id] {
+					m["expired"], changed = true, true
+				}
+			}
+		}
+		if changed {
+			it.Data, _ = json.Marshal(data)
+		}
+	}
+	return len(gone), bytes, nil
 }
 
 func (r memConversations) find(sessionID, id string) *ConvInput {
@@ -228,7 +276,7 @@ func (r memConversations) ReadFile(_ context.Context, id string, off, n int64) (
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
 	f := r.d.files[id]
-	if f == nil {
+	if f == nil || f.Expired {
 		return nil, ErrNotFound
 	}
 	return sliceRange(f.Data, off, n), nil
@@ -247,7 +295,7 @@ func (r memConversations) GetFile(_ context.Context, sessionID, id string) (*Con
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
 	f := r.d.files[id]
-	if f == nil || f.SessionID != sessionID {
+	if f == nil || f.SessionID != sessionID || f.Expired {
 		return nil, ErrNotFound
 	}
 	cp := *f

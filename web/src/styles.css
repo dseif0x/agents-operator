@@ -1512,6 +1512,10 @@ kbd {
   font-size: 13px;
 }
 
+.chat-file.expired {
+  opacity: 0.55;
+  cursor: default;
+}
 .chat-file:hover {
   border-color: var(--accent);
 }

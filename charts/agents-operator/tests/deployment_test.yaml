@@ -316,3 +316,21 @@ tests:
           content:
             name: AGENTS_OPERATOR_SPEECH_API_KEY
           any: true
+
+  - it: keeps attachments for ever unless a maximum age is set
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_ATTACHMENT_MAX_AGE
+            value: "0"
+
+  - it: passes the maximum age of attachments on
+    set:
+      attachments.maxAge: 30d
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_ATTACHMENT_MAX_AGE
+            value: "30d"

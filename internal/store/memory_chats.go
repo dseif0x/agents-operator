@@ -272,7 +272,7 @@ func (r memChats) Attachment(_ context.Context, id string) (*ChatAttachment, str
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
 	a, ok := r.d.attachments[id]
-	if !ok {
+	if !ok || a.Expired {
 		return nil, "", nil, ErrNotFound
 	}
 	ca := a.ChatAttachment
@@ -283,7 +283,7 @@ func (r memChats) AttachmentInfo(_ context.Context, id string) (*ChatAttachment,
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
 	a, ok := r.d.attachments[id]
-	if !ok {
+	if !ok || a.Expired {
 		return nil, "", ErrNotFound
 	}
 	ca := a.ChatAttachment
@@ -295,10 +295,32 @@ func (r memChats) ReadAttachment(_ context.Context, id string, off, n int64) ([]
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
 	a, ok := r.d.attachments[id]
-	if !ok {
+	if !ok || a.Expired {
 		return nil, ErrNotFound
 	}
 	return sliceRange(a.data, off, n), nil
+}
+
+func (r memChats) ExpireAttachments(_ context.Context, before time.Time) (int, int64, error) {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	n, bytes := 0, int64(0)
+	for _, m := range r.d.messages {
+		if !m.CreatedAt.Before(before) {
+			continue
+		}
+		for i := range m.Attachments {
+			a, ok := r.d.attachments[m.Attachments[i].ID]
+			if !ok || a.Expired {
+				continue
+			}
+			n, bytes = n+1, bytes+int64(a.Size)
+			a.Expired, a.data = true, nil
+			r.d.attachments[a.ID] = a
+			m.Attachments[i].Expired = true
+		}
+	}
+	return n, bytes, nil
 }
 
 func (r memChats) AttachmentBytes(_ context.Context, ownerID string) (int64, error) {
@@ -306,7 +328,7 @@ func (r memChats) AttachmentBytes(_ context.Context, ownerID string) (int64, err
 	defer r.d.mu.Unlock()
 	var n int64
 	for _, a := range r.d.attachments {
-		if a.ownerID == ownerID {
+		if a.ownerID == ownerID && !a.Expired {
 			n += int64(a.Size)
 		}
 	}

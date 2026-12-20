@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -199,14 +200,14 @@ func (r pgChats) fillAttachments(ctx context.Context, msgs []*ChatMessage) error
 		ids[i] = m.ID
 		byID[m.ID] = m
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id, message_id, name, content_type, size FROM chat_attachments WHERE message_id = ANY($1) ORDER BY message_id, id`, ids)
+	rows, err := r.pool.Query(ctx, `SELECT id, message_id, name, content_type, size, expired_at IS NOT NULL FROM chat_attachments WHERE message_id = ANY($1) ORDER BY message_id, id`, ids)
 	if err != nil {
 		return mapErr(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var a ChatAttachment
-		if err := rows.Scan(&a.ID, &a.MessageID, &a.Name, &a.ContentType, &a.Size); err != nil {
+		if err := rows.Scan(&a.ID, &a.MessageID, &a.Name, &a.ContentType, &a.Size, &a.Expired); err != nil {
 			return mapErr(err)
 		}
 		if m := byID[a.MessageID]; m != nil {
@@ -262,7 +263,7 @@ func (r pgChats) Attachment(ctx context.Context, id string) (*ChatAttachment, st
 	var a ChatAttachment
 	var chatID string
 	var data []byte
-	err := r.pool.QueryRow(ctx, `SELECT id, message_id, chat_id::text, name, content_type, size, data FROM chat_attachments WHERE id::text=$1`, id).
+	err := r.pool.QueryRow(ctx, `SELECT id, message_id, chat_id::text, name, content_type, size, data FROM chat_attachments WHERE id::text=$1 AND expired_at IS NULL`, id).
 		Scan(&a.ID, &a.MessageID, &chatID, &a.Name, &a.ContentType, &a.Size, &data)
 	if err != nil {
 		return nil, "", nil, mapErr(err)
@@ -273,7 +274,7 @@ func (r pgChats) Attachment(ctx context.Context, id string) (*ChatAttachment, st
 func (r pgChats) AttachmentInfo(ctx context.Context, id string) (*ChatAttachment, string, error) {
 	var a ChatAttachment
 	var chatID string
-	err := r.pool.QueryRow(ctx, `SELECT id, message_id, chat_id::text, name, content_type, octet_length(data) FROM chat_attachments WHERE id::text=$1`, id).
+	err := r.pool.QueryRow(ctx, `SELECT id, message_id, chat_id::text, name, content_type, octet_length(data) FROM chat_attachments WHERE id::text=$1 AND expired_at IS NULL`, id).
 		Scan(&a.ID, &a.MessageID, &chatID, &a.Name, &a.ContentType, &a.Size)
 	if err != nil {
 		return nil, "", mapErr(err)
@@ -283,13 +284,35 @@ func (r pgChats) AttachmentInfo(ctx context.Context, id string) (*ChatAttachment
 
 func (r pgChats) ReadAttachment(ctx context.Context, id string, off, n int64) ([]byte, error) {
 	var data []byte
-	err := r.pool.QueryRow(ctx, `SELECT substring(data FROM $2 FOR $3) FROM chat_attachments WHERE id::text=$1`, id, off+1, n).Scan(&data)
+	err := r.pool.QueryRow(ctx, `SELECT substring(data FROM $2 FOR $3) FROM chat_attachments WHERE id::text=$1 AND expired_at IS NULL`, id, off+1, n).Scan(&data)
 	return data, mapErr(err)
+}
+
+func (r pgChats) ExpireAttachments(ctx context.Context, before time.Time) (int, int64, error) {
+	var n int
+	var bytes int64
+	err := r.pool.QueryRow(ctx, `
+		WITH gone AS (
+			UPDATE chat_attachments a SET data = '', expired_at = now()
+			FROM chat_messages m
+			WHERE m.id = a.message_id AND a.expired_at IS NULL AND m.created_at < $1
+			RETURNING a.size
+		)
+		SELECT count(*), COALESCE(sum(size), 0) FROM gone`, before).Scan(&n, &bytes)
+	if err != nil {
+		return 0, 0, mapErr(err)
+	}
+	if bytes >= compactAfter {
+		if _, err := r.pool.Exec(ctx, `VACUUM FULL chat_attachments`); err != nil {
+			return n, bytes, mapErr(err)
+		}
+	}
+	return n, bytes, nil
 }
 
 func (r pgChats) AttachmentBytes(ctx context.Context, ownerID string) (int64, error) {
 	var n int64
-	err := r.pool.QueryRow(ctx, `SELECT COALESCE(sum(size), 0) FROM chat_attachments WHERE owner_id=$1`, ownerID).Scan(&n)
+	err := r.pool.QueryRow(ctx, `SELECT COALESCE(sum(size), 0) FROM chat_attachments WHERE owner_id=$1 AND expired_at IS NULL`, ownerID).Scan(&n)
 	return n, mapErr(err)
 }
 

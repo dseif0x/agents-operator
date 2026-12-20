@@ -348,6 +348,14 @@ function FileList({ sessionId, files, agent, small }: { sessionId: string; files
   return (
     <div class={`cv-files ${agent ? "agent" : ""} ${small ? "small" : ""}`} onClick={(e) => e.stopPropagation()}>
       {files.map((f) => {
+        if (f.expired)
+          return (
+            <span key={f.id} class="cv-file expired" title="This file was removed for its age">
+              <Icon name="file" size={16} />
+              <span>{f.name}</span>
+              <span class="size">expired</span>
+            </span>
+          );
         switch (previewKind(f.content_type, f.name)) {
           case "image":
             return (

@@ -145,6 +145,8 @@ type ChatFile struct {
 	ContentType string `json:"content_type"`
 	Size        int    `json:"size"`
 	Path        string `json:"path,omitempty"`
+	// Expired: the hub removed the file for its age; only its name is left.
+	Expired bool `json:"expired,omitempty"`
 }
 
 // ChatMessage is a chat message as the runner and its agent see it.

@@ -38,6 +38,7 @@ Kubernetes: `>=1.27.0-0`
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Hub affinity |
 | allowedHosts | list | `[]` | Extra allowed Host header values (the publicUrl host is always allowed) |
+| attachments.maxAge | string | `"0"` | Remove the data of files attached to conversations and chats (images, videos, documents; from the owner and from agents) once they are older than this, e.g. `30d` or `720h`. The messages keep their text and show the file's name as expired. `0` keeps files for ever |
 | auth.adminPasswordHash | string | `""` | argon2id hash for the admin user (`agents-operator hash-password`); if empty a random password is generated |
 | auth.adminUsername | string | `"admin"` | Admin username |
 | auth.cookieSecret | string | `""` | 32 bytes hex used to sign session cookies; generated if empty |

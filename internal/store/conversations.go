@@ -55,7 +55,9 @@ type ConvFile struct {
 	Name        string `json:"name"`
 	ContentType string `json:"content_type"`
 	Size        int    `json:"size"`
-	Data        []byte `json:"-"`
+	// Expired: the file's data was removed for its age (Files.Expire).
+	Expired bool   `json:"expired,omitempty"`
+	Data    []byte `json:"-"`
 }
 
 // Conversations is the conversation aggregate.
@@ -87,7 +89,12 @@ type Conversations interface {
 	SetInputState(ctx context.Context, sessionID, id, state string) (bool, error)
 	// AddFile stores a file of no input (one the agent shares or reads).
 	AddFile(ctx context.Context, f *ConvFile) error
-	// GetFile returns a file with its data.
+	// ExpireFiles removes the data of the files created before the given
+	// time and marks them, and the items that show them, as expired. It
+	// returns how many files and bytes that were.
+	ExpireFiles(ctx context.Context, before time.Time) (int, int64, error)
+	// GetFile returns a file with its data (ErrNotFound for an expired one,
+	// as from FileInfo and ReadFile).
 	GetFile(ctx context.Context, sessionID, id string) (*ConvFile, error)
 	// FileInfo returns a file without its data (Size is the data's length).
 	FileInfo(ctx context.Context, sessionID, id string) (*ConvFile, error)
