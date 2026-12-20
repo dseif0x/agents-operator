@@ -1,7 +1,12 @@
 package session
 
 import (
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"context"
+	"github.com/dseif0x/agents-operator/internal/reconcile"
 	"strings"
 	"testing"
 
@@ -91,5 +96,39 @@ func TestOfflineSessions(t *testing.T) {
 	}
 	if _, err = up.do(ctx, got.ID, runner.UplinkFrame{Op: runner.OpChatsList}); err != nil {
 		t.Fatalf("chats_list from an offline session = %v", err)
+	}
+}
+
+// A copy takes its volume's size and class from the source's claim, not
+// from a record that predates a move to another storage class.
+func TestDuplicateUsesTheLiveVolume(t *testing.T) {
+	svc, _, u := newService(t)
+	ctx := context.Background()
+	src, err := svc.Create(ctx, u, CreateRequest{Name: "src", Agent: "shell", PVCSize: "20Gi", StorageClass: "nfs-fast"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := svc.requestFrom(ctx, u.ID, src)
+	if err != nil || req.StorageClass != "nfs-fast" || req.PVCSize != "20Gi" {
+		t.Fatalf("without a claim = %s %s, %v", req.StorageClass, req.PVCSize, err)
+	}
+	class := "longhorn"
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: reconcile.ObjectName(src.ID), Namespace: "agents-operator"},
+		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: &class, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("30Gi")}}},
+	}
+	if _, err := svc.Creds.CS.CoreV1().PersistentVolumeClaims("agents-operator").Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Not bound yet: the record still counts.
+	if req, _ = svc.requestFrom(ctx, u.ID, src); req.StorageClass != "nfs-fast" {
+		t.Fatalf("unbound claim = %s", req.StorageClass)
+	}
+	pvc.Status.Phase = corev1.ClaimBound
+	if _, err := svc.Creds.CS.CoreV1().PersistentVolumeClaims("agents-operator").UpdateStatus(ctx, pvc, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if req, _ = svc.requestFrom(ctx, u.ID, src); req.StorageClass != "longhorn" || req.PVCSize != "30Gi" {
+		t.Fatalf("bound claim = %s %s", req.StorageClass, req.PVCSize)
 	}
 }

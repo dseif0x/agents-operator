@@ -286,8 +286,39 @@ func (r *Reconciler) reconcileOrphan(ctx context.Context, id string, o observed)
 	return nil
 }
 
+// unboundOtherClass reports a claim that never got a volume and asks for
+// another storage class than the session's: the class it was created with
+// does not exist (any more) and the session's record was corrected since. A
+// claim's class cannot be changed, and this one holds no data.
+func unboundOtherClass(pvc *corev1.PersistentVolumeClaim, want *corev1.PersistentVolumeClaim) bool {
+	if pvc.Status.Phase != corev1.ClaimPending || pvc.Spec.VolumeName != "" || pvc.DeletionTimestamp != nil {
+		return false
+	}
+	have, wanted := pvc.Spec.StorageClassName, want.Spec.StorageClassName
+	return have != nil && wanted != nil && *have != *wanted
+}
+
 func (r *Reconciler) reconcileCreating(ctx context.Context, sess *store.Session, o observed) error {
 	created := false
+	if o.pvc != nil && unboundOtherClass(o.pvc, BuildPVC(sess, r.cfg)) {
+		// The pod waiting for the claim goes too: it keeps the claim from
+		// being removed. Both are created again on the next pass.
+		if o.pod != nil && o.pod.DeletionTimestamp == nil {
+			if err := r.deletePod(ctx, sess.ID); err != nil {
+				return err
+			}
+		}
+		if err := ignoreNotFound(r.cs.CoreV1().PersistentVolumeClaims(r.cfg.Namespace).Delete(ctx, o.pvc.Name, metav1.DeleteOptions{})); err != nil {
+			return err
+		}
+		r.event(ctx, sess, "pvc", "replacing "+o.pvc.Name+": it never got a volume from storage class "+*o.pvc.Spec.StorageClassName)
+		r.requeueSoon(sess.ID)
+		return nil
+	}
+	if o.pvc != nil && o.pvc.DeletionTimestamp != nil {
+		r.requeueSoon(sess.ID) // the replaced claim is still going
+		return nil
+	}
 	if o.pvc == nil {
 		pvc := BuildPVC(sess, r.cfg)
 		if _, err := r.cs.CoreV1().PersistentVolumeClaims(r.cfg.Namespace).Create(ctx, pvc, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
