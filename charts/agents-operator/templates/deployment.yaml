@@ -144,6 +144,8 @@ spec:
               value: {{ .Values.runner.extraEnv | toJson | quote }}
             - name: AGENTS_OPERATOR_IDLE_STOP_AFTER
               value: {{ .Values.runner.idleStopAfter | quote }}
+            - name: AGENTS_OPERATOR_ATTACHMENT_MAX_AGE
+              value: {{ .Values.attachments.maxAge | quote }}
             - name: AGENTS_OPERATOR_ALLOWED_HOSTS
               value: {{ join "," .Values.allowedHosts | quote }}
             - name: AGENTS_OPERATOR_LOG_LEVEL

@@ -530,6 +530,9 @@ func (c *Chat) fetchFiles(ctx context.Context, chatName string, m *runner.ChatMe
 			a.Path = path
 			continue
 		}
+		if a.Expired {
+			continue
+		}
 		raw, err := c.Call(ctx, runner.OpAttachment, map[string]string{"id": a.ID})
 		if err != nil {
 			c.Log.Warn("cannot fetch a chat image", "err", err)
@@ -595,6 +598,8 @@ func (c *Chat) prompt(ctx context.Context, ds []runner.ChatDelivery) string {
 			}
 			if a.Path != "" {
 				b.WriteString("[" + kind + ": " + a.Path + "]\n")
+			} else if a.Expired {
+				b.WriteString("[a " + kind + " (" + a.Name + ") that was removed for its age]\n")
 			} else {
 				b.WriteString("[a " + kind + " (" + a.Name + ") that could not be fetched]\n")
 			}

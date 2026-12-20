@@ -33,7 +33,7 @@ function Avatar(props: { id: string; name: string; owner?: boolean }) {
 
 /** Images (by the type the hub sniffed) are shown inline; other files are downloads. */
 const imageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-const isImage = (a: { content_type: string }) => imageTypes.has(a.content_type);
+const isImage = (a: { content_type: string; expired?: boolean }) => !a.expired && imageTypes.has(a.content_type);
 
 function sizeLabel(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -563,6 +563,14 @@ function Message(props: {
             {m.attachments
               .filter((a) => !isImage(a))
               .map((a) => {
+                if (a.expired)
+                  return (
+                    <span class="chat-file expired" title="This file was removed for its age">
+                      <span class="chat-file-icon">📎</span>
+                      <span class="chat-file-name">{a.name}</span>
+                      <span class="muted chat-file-size">expired</span>
+                    </span>
+                  );
                 const kind = previewKind(a.content_type, a.name);
                 if (kind === "video") return <VideoFile src={a.url} name={a.name} size={a.size} />;
                 if (kind === "audio")

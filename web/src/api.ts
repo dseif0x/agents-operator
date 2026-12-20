@@ -134,7 +134,8 @@ export interface ItemData {
   source?: string;
   /** The input id of a message to the agent. */
   input?: string;
-  files?: { id: string; name: string; content_type: string; size: number }[];
+  /** expired: the file was removed for its age (the hub's attachments.maxAge); only its name is left. */
+  files?: { id: string; name: string; content_type: string; size: number; expired?: boolean }[];
   /** Routine runs: extra.routine = { id, name, run, source, instruction, event }; extra.quiet when it had no news. */
   request?: AgentRequest;
   response?: { option?: string; answers?: Record<string, string>; message?: string };
@@ -698,6 +699,8 @@ export interface ChatAttachment {
   content_type: string;
   size: number;
   url: string;
+  /** Removed for its age (the hub's attachments.maxAge); only its name is left. */
+  expired?: boolean;
 }
 
 export interface ChatMessage {

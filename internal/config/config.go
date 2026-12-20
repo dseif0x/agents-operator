@@ -168,8 +168,11 @@ type Config struct {
 	// at startup. The chart uses it for the generated password.
 	AdminPassword string
 	IdleStopAfter time.Duration
-	AllowedHosts  []string
-	LogLevel      string
+	// AttachmentMaxAge is how long the files of conversations and chats
+	// keep their data (0 = for ever). The text is never removed.
+	AttachmentMaxAge time.Duration
+	AllowedHosts     []string
+	LogLevel         string
 
 	ReconcileInterval time.Duration
 	StatusPollEvery   time.Duration
@@ -317,6 +320,29 @@ func load(get lookup) (*Config, error) {
 		}
 		return d
 	}
+	// age is a duration that may also be given in days ("30d").
+	age := func(key string) time.Duration {
+		v := str(key, "")
+		if v == "" || v == "0" {
+			return 0
+		}
+		var d time.Duration
+		var err error
+		if n, ok := strings.CutSuffix(v, "d"); ok {
+			var days float64
+			days, err = strconv.ParseFloat(n, 64)
+			d = time.Duration(days * 24 * float64(time.Hour))
+		} else {
+			d, err = time.ParseDuration(v)
+		}
+		if err == nil && d < 0 {
+			err = errors.New("must not be negative")
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s%s: %q is not a duration like 30d or 720h: %w", Prefix, key, v, err))
+		}
+		return d
+	}
 	boolean := func(key string, def bool) bool {
 		v := str(key, "")
 		if v == "" {
@@ -375,6 +401,7 @@ func load(get lookup) (*Config, error) {
 		AdminPasswordHash: str("ADMIN_PASSWORD_HASH", ""),
 		AdminPassword:     str("ADMIN_PASSWORD", ""),
 		IdleStopAfter:     dur("IDLE_STOP_AFTER", 0),
+		AttachmentMaxAge:  age("ATTACHMENT_MAX_AGE"),
 		LogLevel:          str("LOG_LEVEL", "info"),
 		ReconcileInterval: dur("RECONCILE_INTERVAL", 30*time.Second),
 		LeaderLease:       str("LEADER_LEASE", ""),

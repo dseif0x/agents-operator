@@ -974,6 +974,10 @@
   max-width: 240px;
 }
 
+.cv-file.expired {
+  opacity: 0.55;
+  cursor: default;
+}
 .cv-file span {
   white-space: nowrap;
   overflow: hidden;

@@ -196,6 +196,9 @@ func run() error {
 	}
 
 	go svc.RunPoller(ctx, cfg.StatusPollEvery)
+	if cfg.AttachmentMaxAge > 0 {
+		go svc.RunFileExpiry(ctx, cfg.AttachmentMaxAge)
+	}
 
 	// The reconciler runs in the leader only. runCtx ends it (and releases
 	// the Lease) ahead of the HTTP server on shutdown, so the next replica

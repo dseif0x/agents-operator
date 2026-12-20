@@ -243,3 +243,30 @@ func TestLoadSpeech(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAttachmentMaxAge(t *testing.T) {
+	base := map[string]string{
+		"AGENTS_OPERATOR_DATABASE_URL":  "postgres://x",
+		"AGENTS_OPERATOR_PUBLIC_URL":    "https://agents-operator.example.com",
+		"AGENTS_OPERATOR_COOKIE_SECRET": strings.Repeat("ab", 32),
+	}
+	for v, want := range map[string]time.Duration{"": 0, "0": 0, "30d": 30 * 24 * time.Hour, "1.5d": 36 * time.Hour, "720h": 720 * time.Hour, "90m": 90 * time.Minute} {
+		m := map[string]string{"AGENTS_OPERATOR_ATTACHMENT_MAX_AGE": v}
+		for k, b := range base {
+			m[k] = b
+		}
+		c, err := load(env(m))
+		if err != nil || c.AttachmentMaxAge != want {
+			t.Errorf("ATTACHMENT_MAX_AGE=%q: %v, %v (want %v)", v, c.AttachmentMaxAge, err, want)
+		}
+	}
+	for _, v := range []string{"30", "xd", "-1d", "-5h", "1w"} {
+		m := map[string]string{"AGENTS_OPERATOR_ATTACHMENT_MAX_AGE": v}
+		for k, b := range base {
+			m[k] = b
+		}
+		if _, err := load(env(m)); err == nil || !strings.Contains(err.Error(), "ATTACHMENT_MAX_AGE") {
+			t.Errorf("ATTACHMENT_MAX_AGE=%q: err = %v", v, err)
+		}
+	}
+}

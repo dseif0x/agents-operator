@@ -62,6 +62,8 @@ type ChatAttachment struct {
 	Name        string `json:"name"`
 	ContentType string `json:"content_type"`
 	Size        int    `json:"size"`
+	// Expired: the attachment's data was removed for its age.
+	Expired bool `json:"expired,omitempty"`
 }
 
 // NewAttachment is an image to store with a new message.
@@ -117,14 +119,20 @@ type Chats interface {
 	// after id `after`.
 	Messages(ctx context.Context, chatID string, before, after int64, limit int) ([]*ChatMessage, error)
 	Message(ctx context.Context, id int64) (*ChatMessage, error)
-	// Attachment returns an image's description, chat and bytes.
+	// Attachment returns an image's description, chat and bytes
+	// (ErrNotFound for an expired one, as from AttachmentInfo).
 	Attachment(ctx context.Context, id string) (*ChatAttachment, string, []byte, error)
 	// AttachmentInfo returns an attachment's description and chat, without
 	// its bytes (Size is their length).
 	AttachmentInfo(ctx context.Context, id string) (*ChatAttachment, string, error)
 	// ReadAttachment returns up to n bytes of an attachment from off.
 	ReadAttachment(ctx context.Context, id string, off, n int64) ([]byte, error)
-	// AttachmentBytes is the total size of an owner's images.
+	// ExpireAttachments removes the data of the attachments of messages
+	// posted before the given time and marks them as expired. It returns
+	// how many attachments and bytes that were.
+	ExpireAttachments(ctx context.Context, before time.Time) (int, int64, error)
+	// AttachmentBytes is the total size of an owner's files that still
+	// have their data.
 	AttachmentBytes(ctx context.Context, ownerID string) (int64, error)
 
 	// Queued lists the messages still to be delivered to a session, oldest first.

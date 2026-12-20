@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -136,14 +137,14 @@ func (r pgConversations) files(ctx context.Context, ins []*ConvInput) error {
 		ids[i] = in.ID
 		byID[in.ID] = in
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id, input_id::text, name, content_type, size FROM conversation_files WHERE input_id::text = ANY($1) ORDER BY created_at, id`, ids)
+	rows, err := r.pool.Query(ctx, `SELECT id, input_id::text, name, content_type, size, expired_at IS NOT NULL FROM conversation_files WHERE input_id::text = ANY($1) ORDER BY created_at, id`, ids)
 	if err != nil {
 		return mapErr(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var f ConvFile
-		if err := rows.Scan(&f.ID, &f.InputID, &f.Name, &f.ContentType, &f.Size); err != nil {
+		if err := rows.Scan(&f.ID, &f.InputID, &f.Name, &f.ContentType, &f.Size, &f.Expired); err != nil {
 			return mapErr(err)
 		}
 		if in := byID[f.InputID]; in != nil {
@@ -212,9 +213,48 @@ func (r pgConversations) AddFile(ctx context.Context, f *ConvFile) error {
 	return mapErr(err)
 }
 
+// compactAfter is how many bytes one expiry run must have removed for the
+// table to be rewritten afterwards (VACUUM FULL): only that gives the space
+// back to the disk and keeps it out of base backups. A smaller amount is
+// left to autovacuum, which makes it reusable for new files.
+var compactAfter int64 = 64 << 20
+
+func (r pgConversations) ExpireFiles(ctx context.Context, before time.Time) (int, int64, error) {
+	// The items that show a file keep its entry ({id, name, content_type,
+	// size} in data.files) and get "expired": true in it, so nothing has to
+	// be looked up when a conversation is read.
+	var n int
+	var bytes int64
+	err := r.pool.QueryRow(ctx, `
+		WITH gone AS (
+			UPDATE conversation_files SET data = '', expired_at = now()
+			WHERE expired_at IS NULL AND created_at < $1
+			RETURNING id::text AS id, session_id, size
+		), marked AS (
+			UPDATE conversation_items i
+			SET data = jsonb_set(i.data, '{files}', (
+				SELECT jsonb_agg(CASE WHEN f->>'id' IN (SELECT id FROM gone) THEN f || '{"expired": true}'::jsonb ELSE f END)
+				FROM jsonb_array_elements(i.data->'files') f))
+			WHERE i.session_id IN (SELECT session_id FROM gone)
+			  AND jsonb_typeof(i.data->'files') = 'array'
+			  AND EXISTS (SELECT 1 FROM jsonb_array_elements(i.data->'files') f WHERE f->>'id' IN (SELECT id FROM gone))
+			RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM gone), (SELECT COALESCE(sum(size), 0) FROM gone), (SELECT count(*) FROM marked)`, before).Scan(&n, &bytes, new(int))
+	if err != nil {
+		return 0, 0, mapErr(err)
+	}
+	if bytes >= compactAfter {
+		if _, err := r.pool.Exec(ctx, `VACUUM FULL conversation_files`); err != nil {
+			return n, bytes, mapErr(err)
+		}
+	}
+	return n, bytes, nil
+}
+
 func (r pgConversations) FileInfo(ctx context.Context, sessionID, id string) (*ConvFile, error) {
 	var f ConvFile
-	err := r.pool.QueryRow(ctx, `SELECT id, COALESCE(input_id::text, ''), session_id::text, owner_id::text, name, content_type, octet_length(data) FROM conversation_files WHERE session_id=$1 AND id::text=$2`, sessionID, id).
+	err := r.pool.QueryRow(ctx, `SELECT id, COALESCE(input_id::text, ''), session_id::text, owner_id::text, name, content_type, octet_length(data) FROM conversation_files WHERE session_id=$1 AND id::text=$2 AND expired_at IS NULL`, sessionID, id).
 		Scan(&f.ID, &f.InputID, &f.SessionID, &f.OwnerID, &f.Name, &f.ContentType, &f.Size)
 	if err != nil {
 		return nil, mapErr(err)
@@ -226,13 +266,13 @@ func (r pgConversations) ReadFile(ctx context.Context, id string, off, n int64) 
 	var data []byte
 	// substring of an uncompressed out-of-line value fetches only the
 	// TOAST chunks it covers (migration 00022 stores the column EXTERNAL).
-	err := r.pool.QueryRow(ctx, `SELECT substring(data FROM $2 FOR $3) FROM conversation_files WHERE id::text=$1`, id, off+1, n).Scan(&data)
+	err := r.pool.QueryRow(ctx, `SELECT substring(data FROM $2 FOR $3) FROM conversation_files WHERE id::text=$1 AND expired_at IS NULL`, id, off+1, n).Scan(&data)
 	return data, mapErr(err)
 }
 
 func (r pgConversations) GetFile(ctx context.Context, sessionID, id string) (*ConvFile, error) {
 	var f ConvFile
-	err := r.pool.QueryRow(ctx, `SELECT id, COALESCE(input_id::text, ''), session_id::text, owner_id::text, name, content_type, size, data FROM conversation_files WHERE session_id=$1 AND id::text=$2`, sessionID, id).
+	err := r.pool.QueryRow(ctx, `SELECT id, COALESCE(input_id::text, ''), session_id::text, owner_id::text, name, content_type, size, data FROM conversation_files WHERE session_id=$1 AND id::text=$2 AND expired_at IS NULL`, sessionID, id).
 		Scan(&f.ID, &f.InputID, &f.SessionID, &f.OwnerID, &f.Name, &f.ContentType, &f.Size, &f.Data)
 	if err != nil {
 		return nil, mapErr(err)
