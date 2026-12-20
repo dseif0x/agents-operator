@@ -142,6 +142,12 @@ func TestOpenCodeUnjailedProvider(t *testing.T) {
 	}
 
 	// No accounts: no providers, OpenCode as before with its own.
+	if d, _ := cfg["disabled_providers"].([]any); len(d) != 1 || d[0] != "opencode" {
+		t.Fatalf("OpenCode's own provider next to an account's: %v", cfg["disabled_providers"])
+	}
+	if _, cfg, _ := openCodeRun(t, false, "HOME="+home); cfg["disabled_providers"] != nil {
+		t.Fatalf("a session without accounts lost OpenCode's own provider: %v", cfg["disabled_providers"])
+	}
 	if _, cfg, _ := openCodeRun(t, false, "HOME="+home); cfg["provider"] != nil || cfg["model"] != nil || cfg["plugin"] != nil {
 		t.Fatalf("config without accounts = %v", cfg)
 	}
