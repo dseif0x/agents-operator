@@ -604,3 +604,55 @@ func TestOrphanedAccessIsRemoved(t *testing.T) {
 		t.Fatal("binding without account not removed")
 	}
 }
+
+// A claim that never got a volume because its storage class does not exist
+// is replaced once the session's record names another class; a claim with
+// the session's class, or one that is bound, is left alone.
+func TestReplaceUnboundClaimOfOtherClass(t *testing.T) {
+	h := newHarness(t)
+	s := newSession(h) // no class of its own: the hub's default, nfs-fast
+	h.reconcile(s.ID)
+	h.eventually("pvc and secret", func() bool { o := h.r.observe(s.ID); return o.pvc != nil && o.secret != nil })
+	h.reconcile(s.ID)
+	h.eventually("pod", func() bool { return h.r.observe(s.ID).pod != nil })
+	setPhase := func(phase corev1.PersistentVolumeClaimPhase) {
+		t.Helper()
+		p := h.pvc(s.ID)
+		p.Status.Phase = phase
+		if _, err := h.cs.CoreV1().PersistentVolumeClaims(h.ns).UpdateStatus(h.ctx, p, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		h.eventually("claim phase", func() bool { o := h.r.observe(s.ID); return o.pvc != nil && o.pvc.Status.Phase == phase })
+	}
+	setPhase(corev1.ClaimPending)
+
+	// Same class: waiting for its volume, nothing to replace.
+	h.reconcile(s.ID)
+	if p := h.pvc(s.ID); p == nil || *p.Spec.StorageClassName != "nfs-fast" || h.pod(s.ID) == nil {
+		t.Fatal("a claim of the session's own class was replaced")
+	}
+
+	// The class the session asks for is another now: claim and pod go, and
+	// come back right.
+	h.r.cfg.DefaultStorageClass = "longhorn"
+	h.reconcile(s.ID)
+	if h.pvc(s.ID) != nil || h.pod(s.ID) != nil {
+		t.Fatal("the claim of the other class and its pod are still there")
+	}
+	h.eventually("claim gone from cache", func() bool { o := h.r.observe(s.ID); return o.pvc == nil && o.pod == nil })
+	h.reconcile(s.ID)
+	h.eventually("new pvc", func() bool { o := h.r.observe(s.ID); return o.pvc != nil && o.secret != nil })
+	if p := h.pvc(s.ID); *p.Spec.StorageClassName != "longhorn" {
+		t.Fatalf("new claim class = %s", *p.Spec.StorageClassName)
+	}
+	h.reconcile(s.ID)
+	h.eventually("new pod", func() bool { return h.r.observe(s.ID).pod != nil })
+
+	// A bound claim is never touched, whatever the record says.
+	setPhase(corev1.ClaimBound)
+	h.r.cfg.DefaultStorageClass = "other"
+	h.reconcile(s.ID)
+	if p := h.pvc(s.ID); p == nil || *p.Spec.StorageClassName != "longhorn" {
+		t.Fatal("a bound claim was replaced")
+	}
+}

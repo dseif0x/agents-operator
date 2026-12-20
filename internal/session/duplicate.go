@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dseif0x/agents-operator/internal/reconcile"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"maps"
 	"slices"
 	"strconv"
@@ -99,14 +102,15 @@ func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Se
 	if err != nil {
 		return CreateRequest{}, err
 	}
+	pvcSize, storageClass := s.volumeOf(ctx, src)
 	gitCredentials, notifications := !src.NoGitCredentials, !src.NoNotifications
 	iface := cmp.Or(src.Interface, store.InterfaceTerminal)
 	return CreateRequest{
 		Agent:              src.Agent,
 		Repos:              slices.Clone(src.Repos),
 		ImageTag:           src.ImageTag,
-		PVCSize:            src.PVCSize,
-		StorageClass:       src.StorageClass,
+		PVCSize:            pvcSize,
+		StorageClass:       storageClass,
 		RuntimeClass:       src.RuntimeClass,
 		Resources:          cloneResources(src.Resources),
 		NodeSelector:       maps.Clone(src.NodeSelector),
@@ -218,4 +222,26 @@ func (s *Service) copyMemories(ctx context.Context, fromID, toID string) error {
 		}
 	}
 	return nil
+}
+
+// volumeOf is the size and storage class of a session's volume as it is:
+// what its claim says once it has a volume, else what the session's record
+// says. A volume moved to another class since the session was created (and
+// its old class retired) must not send the copy looking for the old one.
+func (s *Service) volumeOf(ctx context.Context, src *store.Session) (size, class string) {
+	size, class = src.PVCSize, src.StorageClass
+	if s.Creds == nil || s.Creds.CS == nil {
+		return size, class
+	}
+	pvc, err := s.Creds.CS.CoreV1().PersistentVolumeClaims(s.Creds.Namespace).Get(ctx, reconcile.ObjectName(src.ID), metav1.GetOptions{})
+	if err != nil || pvc.Status.Phase != corev1.ClaimBound {
+		return size, class
+	}
+	if sc := pvc.Spec.StorageClassName; sc != nil && *sc != "" {
+		class = *sc
+	}
+	if q, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
+		size = q.String()
+	}
+	return size, class
 }
