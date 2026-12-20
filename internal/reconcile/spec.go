@@ -67,6 +67,8 @@ type Config struct {
 	// NetworkPolicy says the chart's default-deny NetworkPolicy covers
 	// session pods, so a session's own egress policy widens it (egress.go).
 	NetworkPolicy bool
+	// Offline configures offline sessions (BuildPod: label, DNS, hosts).
+	Offline config.Offline
 	// MCPAutoAllow opens, in a session's own NetworkPolicy, the remote MCP
 	// servers it picked when they are on the local network (mcpegress.go).
 	MCPAutoAllow bool
@@ -275,6 +277,22 @@ func Hostname(name string) string {
 	return h
 }
 
+// OfflineNote tells the agent of an offline session what it cannot do, so
+// that it does not spend its turns on installs and downloads that fail.
+const OfflineNote = "This session is offline: the pod has no internet and no DNS. Downloads, package installs, web requests and git remotes fail; do not retry them. Work with what is in the workspace and on the machine, and tell the owner when a task needs something from outside."
+
+// sessionPersona is the text added to the CLI's system prompt: the
+// session's persona, and for an offline session the note above.
+func sessionPersona(s *store.Session) string {
+	if !s.Offline || s.Agent == runner.AgentShell {
+		return s.Persona
+	}
+	if s.Persona == "" {
+		return OfflineNote
+	}
+	return s.Persona + "\n\n" + OfflineNote
+}
+
 // BuildPod returns the desired Pod. Every security setting here is a hard
 // requirement; there is deliberately no knob to relax them.
 func BuildPod(s *store.Session, cfg Config) *corev1.Pod {
@@ -312,8 +330,8 @@ func BuildPod(s *store.Session, cfg Config) *corev1.Pod {
 			corev1.EnvVar{Name: runner.EnvSandboxSecurity, Value: cfg.Sandbox.PodSecurity},
 		)
 	}
-	if s.Persona != "" {
-		env = append(env, corev1.EnvVar{Name: runner.EnvPersona, Value: s.Persona})
+	if persona := sessionPersona(s); persona != "" {
+		env = append(env, corev1.EnvVar{Name: runner.EnvPersona, Value: persona})
 	}
 	if s.Handle != "" {
 		env = append(env, corev1.EnvVar{Name: runner.EnvHandle, Value: s.Handle})
@@ -409,6 +427,24 @@ func BuildPod(s *store.Session, cfg Config) *corev1.Pod {
 				{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 			},
 		},
+	}
+	if s.Offline {
+		// The chart's NetworkPolicies select on the label: the usual one
+		// leaves the pod out, the offline one takes it.
+		pod.Labels[k8s.LabelOffline] = "true"
+		for _, a := range cfg.Offline.HostAliases {
+			pod.Spec.HostAliases = append(pod.Spec.HostAliases, corev1.HostAlias{IP: a.IP, Hostnames: a.Hostnames})
+		}
+		if !cfg.Offline.DNS {
+			// No DNS server is reachable. A resolver that refuses at once
+			// keeps every lookup from waiting for its timeout; names come
+			// from /etc/hosts alone.
+			pod.Spec.DNSPolicy = corev1.DNSNone
+			pod.Spec.DNSConfig = &corev1.PodDNSConfig{
+				Nameservers: []string{"127.0.0.1"},
+				Options:     []corev1.PodDNSConfigOption{{Name: "timeout", Value: ptr.To("1")}, {Name: "attempts", Value: ptr.To("1")}},
+			}
+		}
 	}
 	// A session may pick its own runtime class; the chart's is the default.
 	if rc := cmp.Or(s.RuntimeClass, cfg.RuntimeClass); rc != "" {

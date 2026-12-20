@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -150,6 +151,9 @@ type Config struct {
 	// Empty RunnerEgressAllowed turns per-session egress off.
 	RunnerEgressAllowed []string
 	RunnerEgressDenied  []string
+	// Offline configures offline sessions (chart values
+	// runner.networkPolicy.offline).
+	Offline Offline
 	// Sandbox configures the "sandbox" access mode: a vcluster per session.
 	Sandbox Sandbox
 	// HubServiceAccount is the hub's own ServiceAccount, which the sandbox
@@ -224,6 +228,41 @@ type Speech struct {
 
 // Enabled reports whether speech input is configured.
 func (s Speech) Enabled() bool { return s.URL != "" }
+
+// Offline is what the hub knows of offline sessions. The chart's second
+// NetworkPolicy does the work: it selects the pods the hub labels offline
+// and lets them reach only what the owner of the cluster listed there.
+type Offline struct {
+	// Enabled offers the option; it needs the chart's NetworkPolicies.
+	Enabled bool
+	// DNS says offline pods may query the cluster DNS. Without it they get
+	// a resolver that answers nothing, and HostAliases for the names they
+	// need.
+	DNS bool
+	// HostAliases are written to an offline pod's /etc/hosts.
+	HostAliases []HostAlias
+}
+
+// HostAlias is one /etc/hosts line: an address and its names.
+type HostAlias struct {
+	IP        string   `json:"ip"`
+	Hostnames []string `json:"hostnames"`
+}
+
+func (o Offline) validate(networkPolicy bool) error {
+	if !o.Enabled {
+		return nil
+	}
+	if !networkPolicy {
+		return fmt.Errorf("%sRUNNER_OFFLINE needs %sRUNNER_NETWORK_POLICY: without the chart's NetworkPolicies an offline session would not be cut off", Prefix, Prefix)
+	}
+	for _, a := range o.HostAliases {
+		if _, err := netip.ParseAddr(a.IP); err != nil || len(a.Hostnames) == 0 {
+			return fmt.Errorf("%sRUNNER_OFFLINE_HOST_ALIASES: each entry needs an ip and hostnames, got %q", Prefix, a.IP)
+		}
+	}
+	return nil
+}
 
 // Sandbox is the "sandbox" access mode's configuration (chart values
 // runner.sandbox.*): every such session gets a namespace named
@@ -385,6 +424,7 @@ func load(get lookup) (*Config, error) {
 		RunnerNetworkPolicy:    boolean("RUNNER_NETWORK_POLICY", false),
 		RunnerMCPAutoAllow:     boolean("RUNNER_MCP_AUTO_ALLOW", false),
 		HubServiceAccount:      str("HUB_SERVICE_ACCOUNT", ""),
+		Offline:                Offline{Enabled: boolean("RUNNER_OFFLINE", false), DNS: boolean("RUNNER_OFFLINE_DNS", false)},
 		Sandbox: Sandbox{
 			Enabled:         boolean("SANDBOX_ENABLED", false),
 			Domain:          strings.ToLower(strings.Trim(str("SANDBOX_DOMAIN", ""), ". ")),
@@ -454,6 +494,10 @@ func load(get lookup) (*Config, error) {
 	jsonInto("RUNNER_EXTRA_ENV", &c.RunnerExtraEnv)
 	jsonInto("RUNNER_EGRESS_ALLOWED", &c.RunnerEgressAllowed)
 	jsonInto("RUNNER_EGRESS_DENIED", &c.RunnerEgressDenied)
+	jsonInto("RUNNER_OFFLINE_HOST_ALIASES", &c.Offline.HostAliases)
+	if err := c.Offline.validate(c.RunnerNetworkPolicy); err != nil {
+		errs = append(errs, err)
+	}
 	jsonInto("SANDBOX_VALUES", &c.Sandbox.Values)
 	if v := str("SANDBOX_INGRESS_FROM", ""); v != "" {
 		if !json.Valid([]byte(v)) {

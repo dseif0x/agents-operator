@@ -72,6 +72,8 @@ type Defaults struct {
 	// shows its ranges on the form (empty: the field is hidden).
 	Egress        egress.Policy `json:"-"`
 	EgressAllowed []string      `json:"egress_allowed"`
+	// Offline is whether sessions may be offline (config.Offline).
+	Offline bool `json:"offline"`
 	// Speech is whether the hub transcribes recordings (config.Speech): the
 	// UI then shows a microphone button next to its message fields.
 	Speech bool `json:"speech"`
@@ -167,6 +169,13 @@ type CreateRequest struct {
 	// the chart's NetworkPolicy: `192.168.1.10`, `192.168.1.0/24`,
 	// `192.168.1.10:8080`. Each must lie in Defaults.Egress's allowed ranges.
 	Egress []string `json:"egress"`
+	// Offline true cuts the session off the network (docs/OFFLINE.md): its
+	// pod reaches only what the hub's operator opened for offline sessions,
+	// plus Egress and the MCP servers it picked. It gets no Kubernetes
+	// access, no git account it did not pick, no AI account without an
+	// endpoint of its own, and it cannot post in chats. Default false; on
+	// an edit, absent keeps the current value.
+	Offline *bool `json:"offline"`
 	// Persona is free text on the agent's personality and role, added to
 	// the CLI's own system prompt. Shell sessions refuse it.
 	Persona string `json:"persona"`
@@ -601,7 +610,11 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 	if req.AIAccount != nil {
 		aiAccount = *req.AIAccount
 	}
-	if err := s.checkAIAccount(ctx, owner.ID, req.Agent, aiAccount); err != nil {
+	offline := req.Offline != nil && *req.Offline
+	if err := s.checkOffline(offline, req.K8sAccess); err != nil {
+		return nil, err
+	}
+	if err := s.checkAIAccount(ctx, owner.ID, req.Agent, aiAccount, offline); err != nil {
 		return nil, err
 	}
 	pickGit, gitAccounts, err := s.gitAccountPick(ctx, owner.ID, false, nil, req)
@@ -641,7 +654,7 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 		NodeSelector: req.NodeSelector, Tolerations: req.Tolerations, Env: req.Env, Autonomous: autonomous,
 		NoGitCredentials: noGit, PickGitAccounts: pickGit, GitAccounts: gitAccounts, NoNotifications: noNotifications, Egress: req.Egress, Persona: req.Persona, AgentDefinition: req.AgentDefinition, K8sAccess: req.K8sAccess, K8sNamespaces: req.K8sNamespaces,
 		AIAccount: aiAccount, ContextCompression: compression, Interface: iface, State: store.StateCreating,
-		MCPServers: mcpServers, Skills: skills, OriginID: req.origin, ProjectID: projectID,
+		MCPServers: mcpServers, Skills: skills, OriginID: req.origin, ProjectID: projectID, Offline: offline,
 	}
 	// One repository: the agent starts in it, so its CLI loads the
 	// repository's own settings, instructions and skills right away. Decided
@@ -724,11 +737,21 @@ func (s *Service) Update(ctx context.Context, owner *store.User, id string, req 
 			return nil, err
 		}
 	}
+	if req.Offline != nil {
+		next.Offline = *req.Offline
+	}
+	if err := s.checkOffline(next.Offline, next.K8sAccess); err != nil {
+		return nil, err
+	}
 	if req.AIAccount != nil {
-		if err := s.checkAIAccount(ctx, owner.ID, sess.Agent, *req.AIAccount); err != nil {
+		next.AIAccount = *req.AIAccount
+	}
+	if req.AIAccount != nil || next.Offline != sess.Offline {
+		// Also when only the mode changed: an OpenCode session may name an
+		// account while it is offline and not otherwise.
+		if err := s.checkAIAccount(ctx, owner.ID, sess.Agent, next.AIAccount, next.Offline); err != nil {
 			return nil, err
 		}
-		next.AIAccount = *req.AIAccount
 	}
 	if req.MCPServers != nil {
 		if next.MCPServers, err = s.checkMCPServers(ctx, owner.ID, *req.MCPServers); err != nil {
@@ -767,15 +790,34 @@ func checkInterface(agent, iface string) (string, error) {
 	return "", &ValidationError{`interface must be "conversation" or "terminal"`}
 }
 
+// checkOffline accepts the offline mode where the hub offers it, and only
+// without Kubernetes access: the API server is a way out, and a sandbox
+// cluster's pods are not offline.
+func (s *Service) checkOffline(offline bool, k8sAccess string) error {
+	switch {
+	case !offline:
+		return nil
+	case !s.Defaults.Offline:
+		return &ValidationError{"offline sessions are not enabled on this hub (chart value runner.networkPolicy.offline.enabled)"}
+	case cmp.Or(k8sAccess, store.K8sAccessOff) != store.K8sAccessOff:
+		return &ValidationError{"an offline session cannot have Kubernetes access: set k8s_access to off"}
+	}
+	return nil
+}
+
 // checkAIAccount accepts "" or an account of the owner's that agent signs
-// in with.
-func (s *Service) checkAIAccount(ctx context.Context, ownerID, agent, id string) error {
+// in with. An offline OpenCode or shell session may name one too: it then
+// gets that account alone instead of all of them (reconcile.credentialEnv).
+func (s *Service) checkAIAccount(ctx context.Context, ownerID, agent, id string, offline bool) error {
 	if id == "" {
 		return nil
 	}
 	kinds, ok := reconcile.SignInKinds[agent]
+	if !ok && offline && agent == runner.AgentOpenCode {
+		kinds, ok = reconcile.ProviderKinds, true
+	}
 	if !ok {
-		return &ValidationError{"only Claude Code and Codex sessions pick an AI account; " + agent + " sessions get all of them"}
+		return &ValidationError{"only Claude Code and Codex sessions pick an AI account (and OpenCode sessions that are offline); other " + agent + " sessions get all of them"}
 	}
 	a, err := s.Store.Accounts().Get(ctx, ownerID, id)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && !slices.Contains(kinds, a.Kind)) {
@@ -1383,6 +1425,7 @@ type View struct {
 	// context use, the running turn, queued messages.
 	Conversation json.RawMessage `json:"conversation,omitempty"`
 	Egress       []string        `json:"egress"`
+	Offline      bool            `json:"offline"`
 	Persona      string          `json:"persona"`
 	// Handle is the session's immutable chat name; mention it as @handle.
 	Handle          string   `json:"handle"`
@@ -1430,7 +1473,7 @@ func (s *Service) View(sess *store.Session) View {
 		ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Repos: sess.Repos,
 		ImageTag: sess.ImageTag, PVCSize: sess.PVCSize, StorageClass: sess.StorageClass, RuntimeClass: sess.RuntimeClass, Resources: sess.Resources,
 		NodeSelector: sess.NodeSelector, Tolerations: sess.Tolerations, Env: sess.Env, Autonomous: sess.Autonomous,
-		GitCredentials: !sess.NoGitCredentials, PickGitAccounts: sess.PickGitAccounts, GitAccounts: nonNil(sess.GitAccounts), Notifications: !sess.NoNotifications, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
+		GitCredentials: !sess.NoGitCredentials, PickGitAccounts: sess.PickGitAccounts, GitAccounts: nonNil(sess.GitAccounts), Notifications: !sess.NoNotifications, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Offline: sess.Offline, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
 		AIAccount: sess.AIAccount, MCPServers: nonNil(sess.MCPServers), Skills: nonNil(sess.Skills), Interface: cmp.Or(sess.Interface, store.InterfaceTerminal), Conversation: sess.Conversation, State: sess.State, StateReason: sess.StateReason, CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
 		LastAttachedAt: sess.LastAttachedAt, LastOutputAt: sess.LastOutputAt, PodName: reconcile.ObjectName(sess.ID),
 	}

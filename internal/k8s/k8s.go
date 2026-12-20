@@ -22,7 +22,10 @@ import (
 
 // Labels and annotations the hub puts on every object it owns.
 const (
-	LabelSession   = "agents-operator.io/session"
+	LabelSession = "agents-operator.io/session"
+	// LabelOffline marks the pod of an offline session ("true"); the chart's
+	// NetworkPolicies select on it.
+	LabelOffline   = "agents-operator.io/offline"
 	LabelOwner     = "agents-operator.io/owner"
 	LabelUser      = "agents-operator.io/user" // per-user credential Secrets
 	LabelManagedBy = "app.kubernetes.io/managed-by"

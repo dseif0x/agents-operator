@@ -1,0 +1,51 @@
+{{- if .Values.runner.networkPolicy.enabled }}
+# Offline sessions: only the hub reaches them, and they reach nothing but
+# the peers listed in values (a local model gateway). No internet, and no
+# DNS unless values allow it. A session's own NetworkPolicy (the addresses
+# and MCP servers its owner picked) still adds to this.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agents-operator.fullname" . }}-sessions-offline
+  labels:
+    {{- include "agents-operator.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: agents-operator.io/session
+        operator: Exists
+      - key: agents-operator.io/offline
+        operator: Exists
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "agents-operator.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 7681
+  {{- $offline := .Values.runner.networkPolicy.offline }}
+  {{- if or $offline.dns $offline.egressTo }}
+  egress:
+    {{- if $offline.dns }}
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+      {{- with .Values.runner.networkPolicy.dnsTo }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+    {{- with $offline.egressTo }}
+    - to:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
+  {{- else }}
+  egress: []
+  {{- end }}
+{{- end }}

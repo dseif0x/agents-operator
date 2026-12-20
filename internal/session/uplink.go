@@ -327,6 +327,11 @@ func (u *Uplinks) do(ctx context.Context, sessionID string, f runner.UplinkFrame
 		}
 		return map[string]any{"chat": chat, "messages": msgs}, nil
 	case runner.OpChatSend:
+		if sess.Offline {
+			// Other agents in a chat are online: a message to them is a way
+			// out. The owner still gets everything in the conversation.
+			return nil, &ValidationError{"this session is offline and cannot post in chats; answer in your conversation instead"}
+		}
 		var a runner.ChatSendArgs
 		if err := json.Unmarshal(f.Args, &a); err != nil {
 			return nil, &ValidationError{"bad arguments"}

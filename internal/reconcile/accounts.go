@@ -176,6 +176,12 @@ func credentialEnv(data map[string][]byte, s *store.Session, uc UserCredentials)
 		default:
 			continue
 		}
+		if s.Offline && (a.BaseURL == "" || (s.AIAccount != "" && a.ID != s.AIAccount)) {
+			// Offline: a key for a service on the internet is of no use and
+			// stays out of the pod; so does every other account once the
+			// session names one (a gateway key limited to local models).
+			continue
+		}
 		env := keyEnv(a.Name, used)
 		data[env] = uc.value(a)
 		described = append(described, runner.AIAccount{ID: a.ID, Name: a.Name, Kind: a.Kind, BaseURL: a.BaseURL, Models: a.Models, KeyEnv: env})
@@ -192,6 +198,9 @@ func credentialEnv(data map[string][]byte, s *store.Session, uc UserCredentials)
 // among the owner's any more, so a pick never widens: with nothing left the
 // session has no git account at all.
 func gitAccount(s *store.Session, a *store.Account) bool {
+	if s.Offline && !s.PickGitAccounts {
+		return false // offline: only what was picked for it
+	}
 	return !s.PickGitAccounts || slices.Contains(s.GitAccounts, a.ID)
 }
 

@@ -80,7 +80,7 @@ func (s *Service) Duplicate(ctx context.Context, owner *store.User, id string, r
 // another one like it.
 func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Session) (CreateRequest, error) {
 	aiAccount := src.AIAccount
-	if err := s.checkAIAccount(ctx, ownerID, src.Agent, aiAccount); err != nil {
+	if err := s.checkAIAccount(ctx, ownerID, src.Agent, aiAccount, src.Offline); err != nil {
 		var ve *ValidationError
 		if !errors.As(err, &ve) {
 			return CreateRequest{}, err
@@ -120,6 +120,7 @@ func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Se
 		Notifications:      &notifications,
 		Interface:          &iface,
 		Egress:             slices.Clone(src.Egress),
+		Offline:            &src.Offline,
 		Persona:            src.Persona,
 		AgentDefinition:    src.AgentDefinition,
 		K8sAccess:          src.K8sAccess,

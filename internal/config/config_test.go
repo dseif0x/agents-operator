@@ -270,3 +270,32 @@ func TestLoadAttachmentMaxAge(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadOffline(t *testing.T) {
+	with := func(extra map[string]string) (*Config, error) {
+		m := map[string]string{
+			"AGENTS_OPERATOR_DATABASE_URL":  "postgres://x",
+			"AGENTS_OPERATOR_PUBLIC_URL":    "https://agents-operator.example.com",
+			"AGENTS_OPERATOR_COOKIE_SECRET": strings.Repeat("ab", 32),
+		}
+		for k, v := range extra {
+			m[Prefix+k] = v
+		}
+		return load(env(m))
+	}
+	c, err := with(nil)
+	if err != nil || c.Offline.Enabled {
+		t.Fatalf("default = %+v, %v", c, err)
+	}
+	// Without the NetworkPolicies an offline session would not be cut off.
+	if _, err := with(map[string]string{"RUNNER_OFFLINE": "true"}); err == nil {
+		t.Fatal("offline accepted without the network policy")
+	}
+	c, err = with(map[string]string{"RUNNER_OFFLINE": "true", "RUNNER_NETWORK_POLICY": "true", "RUNNER_OFFLINE_HOST_ALIASES": `[{"ip":"10.43.0.9","hostnames":["gw.llm.svc"]}]`})
+	if err != nil || !c.Offline.Enabled || c.Offline.DNS || len(c.Offline.HostAliases) != 1 || c.Offline.HostAliases[0].Hostnames[0] != "gw.llm.svc" {
+		t.Fatalf("offline = %+v, %v", c, err)
+	}
+	if _, err := with(map[string]string{"RUNNER_OFFLINE": "true", "RUNNER_NETWORK_POLICY": "true", "RUNNER_OFFLINE_HOST_ALIASES": `[{"ip":"gw","hostnames":["x"]}]`}); err == nil {
+		t.Fatal("a host alias without an address accepted")
+	}
+}

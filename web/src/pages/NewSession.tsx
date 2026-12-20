@@ -113,6 +113,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
   const [k8sNamespaces, setK8sNamespaces] = useState("");
   const [autonomous, setAutonomous] = useState(true);
   const [gitCredentials, setGitCredentials] = useState(true);
+  const [offline, setOffline] = useState(false);
   // Off: every git account of the owner's. On: only the ones picked below.
   const [pickGitAccounts, setPickGitAccounts] = useState(false);
   const [gitAccounts, setGitAccounts] = useState<string[]>([]);
@@ -195,6 +196,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
         setK8sNamespaces((s.k8s_namespaces || []).join(", "));
         setAutonomous(s.autonomous);
         setGitCredentials(s.git_credentials ?? true);
+        setOffline(!!s.offline);
         setPickGitAccounts(s.pick_git_accounts ?? false);
         setGitAccounts(s.git_accounts || []);
         setNotifications(s.notifications ?? true);
@@ -250,7 +252,9 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
     const req: CreateSessionRequest = { name, agent, repos: parsed.repos, autonomous, git_credentials: gitCredentials, notifications, k8s_access: k8sAccess };
     req.pick_git_accounts = pickGitAccounts;
     req.git_accounts = pickGitAccounts ? gitAccounts : [];
-    if (SIGN_IN_KINDS[agent]) req.ai_account = aiAccount;
+    if (defaults?.offline || offline) req.offline = offline;
+    if (SIGN_IN_KINDS[agent] || (agent === "opencode" && offline)) req.ai_account = aiAccount;
+    else if (agent === "opencode") req.ai_account = "";
     if (agent !== "shell") {
       req.mcp_servers = mcpServers;
       req.skills = skills;
@@ -396,7 +400,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
           <label for="project">Project</label>
           <ProjectSelect id="project" value={project} onChange={setProject} />
         </div>
-        <AccountChoice agent={agent} accounts={accounts} defaults={accountDefaults} value={aiAccount} onChange={setAIAccount} />
+        <AccountChoice agent={agent} offline={offline} accounts={accounts} defaults={accountDefaults} value={aiAccount} onChange={setAIAccount} />
         {gh?.configured && (
           <div class="repo-browser">
             <label style="margin-top:14px">Browse your GitHub repositories</label>
@@ -460,6 +464,17 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
             Autonomous (skip permission prompts; Claude gets <code>--dangerously-skip-permissions</code>)
           </label>
         </div>
+        {(defaults?.offline || offline) && (
+          <div class="checkbox">
+            <input id="offline" type="checkbox" checked={offline} onChange={(e) => setOffline((e.target as HTMLInputElement).checked)} />
+            <label for="offline" style="margin:0;color:inherit">
+              Offline: no internet and no DNS. The agent reaches only what this hub opens for offline sessions (the local model
+              gateway), plus the addresses and MCP servers picked below. It gets no Kubernetes access, only git accounts you pick,
+              no AI account without an endpoint of its own, and it cannot post in chats. Repos are cloned only from addresses it
+              can reach
+            </label>
+          </div>
+        )}
         <div class="checkbox">
           <input id="gitcreds" type="checkbox" checked={gitCredentials} onChange={(e) => setGitCredentials((e.target as HTMLInputElement).checked)} />
           <label for="gitcreds" style="margin:0;color:inherit">
@@ -684,6 +699,7 @@ function dnsLabel(name: string): string {
 // with, and says what OpenCode and shell sessions get instead.
 function AccountChoice(props: {
   agent: string;
+  offline?: boolean;
   accounts: Account[] | null;
   defaults: Record<string, string>;
   value: string;
@@ -691,6 +707,26 @@ function AccountChoice(props: {
 }) {
   if (!props.accounts) return null;
   const kinds = SIGN_IN_KINDS[props.agent];
+  if (!kinds && props.agent === "opencode" && props.offline) {
+    // Offline: accounts without an endpoint of their own stay out of the
+    // pod, and the session may be limited to one (a key for local models).
+    const local = props.accounts.filter((a) => PROVIDER_KINDS.includes(a.kind) && a.has_value && a.base_url);
+    return (
+      <div>
+        <label>Account (offline)</label>
+        <select value={props.value} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value)}>
+          <option value="">Every account with its own endpoint ({local.length})</option>
+          {local.map((a) => (
+            <option value={a.id}>Only {a.name}</option>
+          ))}
+        </select>
+        <div class="muted" style="font-size:12px;margin-top:3px">
+          A gateway key reaches every model the gateway offers, cloud models included. For local models only, pick an account
+          whose key is limited to them.
+        </div>
+      </div>
+    );
+  }
   if (!kinds) {
     const providers = props.accounts.filter((a) => PROVIDER_KINDS.includes(a.kind) && a.has_value);
     const text =

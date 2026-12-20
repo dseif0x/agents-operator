@@ -118,6 +118,7 @@ func exercise(t *testing.T, st Store) {
 	edited.NoGitCredentials = true
 	edited.PickGitAccounts, edited.GitAccounts = true, []string{"acct-1", "acct-2"}
 	edited.NoNotifications = true
+	edited.Offline = true
 	edited.ContextCompression = true
 	edited.Egress = []string{"192.168.1.10:8080"}
 	edited.Persona, edited.AgentDefinition = "Be terse.", "---\nname: a\n---\nb"
@@ -129,6 +130,9 @@ func exercise(t *testing.T, st Store) {
 	ed, err := st.Sessions().Update(ctx, &edited)
 	if err != nil || ed.Name != "renamed" || ed.ImageTag != "1.2.3" || ed.K8sAccess != K8sAccessReadOnly || len(ed.K8sNamespaces) != 0 || ed.K8sNamespaces == nil || ed.Autonomous || !ed.NoGitCredentials || !ed.NoNotifications || !ed.ContextCompression || len(ed.Egress) != 1 || ed.Persona != "Be terse." || ed.AgentDefinition == "" || ed.Egress[0] != "192.168.1.10:8080" || len(ed.Repos) != 2 || ed.Env["A"] != "b" || ed.State != StateCreating || ed.Generation != 1 || ed.WorkDir != "r" || ed.OriginID != s.OriginID {
 		t.Fatalf("Update = %+v, %v", ed, err)
+	}
+	if again, err := st.Sessions().Get(ctx, ed.ID); g.Offline || !ed.Offline || err != nil || !again.Offline {
+		t.Fatalf("Update lost offline: %v %v %v", g.Offline, ed.Offline, err)
 	}
 	if !ed.PickGitAccounts || !slices.Equal(ed.GitAccounts, []string{"acct-1", "acct-2"}) {
 		t.Fatalf("Update lost the git accounts: %v %v", ed.PickGitAccounts, ed.GitAccounts)
