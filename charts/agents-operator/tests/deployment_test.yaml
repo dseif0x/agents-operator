@@ -334,3 +334,30 @@ tests:
           content:
             name: AGENTS_OPERATOR_ATTACHMENT_MAX_AGE
             value: "30d"
+  - it: offers offline sessions only with the NetworkPolicy
+    set:
+      runner.networkPolicy.offline.enabled: true
+      runner.networkPolicy.offline.hostAliases:
+        - ip: 10.43.0.10
+          hostnames: [gateway.llm.svc.cluster.local]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_RUNNER_OFFLINE
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_RUNNER_OFFLINE_HOST_ALIASES
+            value: '[{"hostnames":["gateway.llm.svc.cluster.local"],"ip":"10.43.0.10"}]'
+  - it: keeps offline sessions off without the NetworkPolicy
+    set:
+      runner.networkPolicy.enabled: false
+      runner.networkPolicy.offline.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_RUNNER_OFFLINE
+            value: "false"

@@ -257,6 +257,7 @@ func (r memSessions) Update(_ context.Context, s *Session) (*Session, error) {
 	cur.NoGitCredentials = s.NoGitCredentials
 	cur.PickGitAccounts, cur.GitAccounts = s.PickGitAccounts, append([]string{}, s.GitAccounts...)
 	cur.NoNotifications = s.NoNotifications
+	cur.Offline = s.Offline
 	cur.ContextCompression = s.ContextCompression
 	cur.Egress = append([]string{}, s.Egress...)
 	cur.Persona, cur.AgentDefinition = s.Persona, s.AgentDefinition

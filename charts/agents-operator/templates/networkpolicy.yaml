@@ -13,6 +13,10 @@ spec:
     matchExpressions:
       - key: agents-operator.io/session
         operator: Exists
+      # Offline sessions get the policy below instead: policies add up, so
+      # they must not be selected here at all.
+      - key: agents-operator.io/offline
+        operator: DoesNotExist
   policyTypes:
     - Ingress
     - Egress

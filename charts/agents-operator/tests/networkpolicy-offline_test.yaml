@@ -1,0 +1,73 @@
+suite: networkpolicy for offline sessions
+templates:
+  - networkpolicy-offline.yaml
+  - networkpolicy.yaml
+tests:
+  - it: leaves offline pods out of the usual policy
+    template: networkpolicy.yaml
+    asserts:
+      - contains:
+          path: spec.podSelector.matchExpressions
+          content:
+            key: agents-operator.io/offline
+            operator: DoesNotExist
+  - it: selects offline session pods and lets them reach nothing by default
+    template: networkpolicy-offline.yaml
+    asserts:
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: spec.podSelector.matchExpressions
+          value:
+            - key: agents-operator.io/session
+              operator: Exists
+            - key: agents-operator.io/offline
+              operator: Exists
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress, Egress]
+      - equal:
+          path: spec.egress
+          value: []
+      - equal:
+          path: spec.ingress[0].ports[0].port
+          value: 7681
+  - it: opens only the listed peers
+    template: networkpolicy-offline.yaml
+    set:
+      runner.networkPolicy.offline.egressTo:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llama
+          podSelector:
+            matchLabels:
+              app: litellm
+    asserts:
+      - lengthEqual:
+          path: spec.egress
+          count: 1
+      - equal:
+          path: spec.egress[0].to[0].podSelector.matchLabels.app
+          value: litellm
+      - notExists:
+          path: spec.egress[0].ports
+  - it: adds DNS only when asked
+    template: networkpolicy-offline.yaml
+    set:
+      runner.networkPolicy.offline.dns: true
+    asserts:
+      - lengthEqual:
+          path: spec.egress
+          count: 1
+      - equal:
+          path: spec.egress[0].ports[0].port
+          value: 53
+      - equal:
+          path: spec.egress[0].to[0].podSelector.matchLabels["k8s-app"]
+          value: kube-dns
+  - it: is not rendered without the NetworkPolicy
+    set:
+      runner.networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

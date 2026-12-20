@@ -125,6 +125,15 @@ runner:
     extraEgress: []
     # -- Open the remote MCP servers a session picked when they are on the local network, in that session's own NetworkPolicy: an in-cluster Service URL (`http://name.namespace:port/...`) opens that Service's pods on its target port, an address or LAN host name that address on the URL's port. Hosts behind an ingress controller are not covered. Grants the hub read access to Services and EndpointSlices in every namespace and to the node list (host-network pods are opened by address). Anyone who may add MCP accounts can then reach any such service from their sessions
     mcpAutoAllow: false
+    offline:
+      # -- Offer offline sessions: a session option that cuts the pod off the network. Such a pod is left out of the policy above and gets a second one: only the hub reaches it, and it reaches `egressTo` alone (plus the addresses and MCP servers its owner picked for it). See docs/OFFLINE.md
+      enabled: false
+      # -- What offline pods may reach, on any port (raw NetworkPolicy "to" peers), e.g. the pods of a local model gateway. Empty = nothing
+      egressTo: []
+      # -- Let offline pods query the cluster DNS (`dnsTo`). Off by default: DNS forwards names to the internet, which makes lookups a way to send data out. Without it the pods resolve only `hostAliases`
+      dns: false
+      # -- /etc/hosts entries for offline pods (`ip`, `hostnames`), e.g. the gateway Service's cluster IP under its DNS name, so the same account URL works online and offline
+      hostAliases: []
     sessionEgress:
       # -- Ranges a session may open for itself (its "local network access" list: an address or CIDR, optionally with a port), through a NetworkPolicy of its own on top of this one. Empty turns the option off
       allowedCIDRs:

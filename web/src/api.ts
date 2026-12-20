@@ -47,6 +47,8 @@ export interface Session {
   /** True: the session gets only the git accounts in git_accounts (ids; an empty list is no git account). False: every git account of the owner's. */
   pick_git_accounts: boolean;
   git_accounts: string[];
+  /** Offline: the pod reaches only what the hub opened for offline sessions (a local model gateway) plus its own picks. */
+  offline?: boolean;
   /** Whether the hub sends push notifications about the session (a finished turn, a question, an error). */
   notifications: boolean;
   /** OpenCode only: billion-context compresses the context instead of OpenCode's compaction. */
@@ -329,6 +331,8 @@ export interface SessionDefaults {
   sandbox_domain: string;
   /** Ranges a session may open on the local network; empty when the hub allows none. */
   egress_allowed: string[];
+  /** Whether sessions may be offline. */
+  offline?: boolean;
   /** Whether the hub transcribes recordings: the message fields then have a microphone button (speech.tsx). */
   speech: boolean;
 }
@@ -452,6 +456,7 @@ export interface CreateSessionRequest {
   pick_git_accounts?: boolean;
   git_accounts?: string[];
   notifications?: boolean;
+  offline?: boolean;
   context_compression?: boolean;
   interface?: "conversation" | "terminal";
   egress?: string[];
