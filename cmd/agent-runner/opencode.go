@@ -509,6 +509,12 @@ func openCodeConfig(env []string) (map[string]any, []string) {
 	providers, unjailed, unjailedModels := openCodeProviders(get)
 	if len(providers) > 0 {
 		cfg["provider"] = providers
+		// The session's models are its accounts'. OpenCode's own provider
+		// (its hosted free models, which need no key) would sit above them
+		// in the model list and send a conversation to a service the owner
+		// never chose. A session without any account keeps it: it would
+		// have no model otherwise.
+		cfg["disabled_providers"] = []string{"opencode"}
 	}
 	if len(unjailed) > 0 {
 		first, ids := unjailed[0], unjailedModels[unjailed[0]]
