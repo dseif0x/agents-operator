@@ -4,6 +4,7 @@ import { Nav } from "../components/Nav";
 import { NotificationsCard } from "../components/Notifications";
 import { AgentPicks } from "../components/AgentPicks";
 import { timeAgo } from "../util";
+import { confirmDialog } from "../dialog";
 
 /** What each account kind is, which fields it has and how sessions use it. */
 const KINDS: Record<
@@ -121,7 +122,7 @@ export function Account(props: { user: User; onLogout: () => void; embedded?: bo
   };
 
   const remove = async (a: AccountInfo) => {
-    if (!confirm(`Delete ${a.name}? Sessions using it fall back to your default when they next start.`)) return;
+    if (!(await confirmDialog({ title: `Delete ${a.name}?`, message: "Sessions using it fall back to your default when they next start.", confirmLabel: "Delete account", danger: true }))) return;
     setError("");
     try {
       setAccounts((await api.deleteAccount(a.id)).accounts);
@@ -514,7 +515,7 @@ function PluginsCard(props: { plugins: Plugin[]; accounts: AccountInfo[]; onErro
   // The token just made or renewed. It is on the page until dismissed and nowhere after that.
   const [made, setMade] = useState<{ plugin: Plugin; verb: string } | null>(null);
   const rotate = async (p: Plugin) => {
-    if (!confirm(`Make a new token for ${p.name}? The old one stops working right away.`)) return;
+    if (!(await confirmDialog({ title: `Make a new token for ${p.name}?`, message: "The old one stops working right away.", confirmLabel: "New token", danger: true }))) return;
     try {
       setMade({ plugin: await api.rotatePluginToken(p.id), verb: "has a new token" });
     } catch (e) {
@@ -523,7 +524,7 @@ function PluginsCard(props: { plugins: Plugin[]; accounts: AccountInfo[]; onErro
   };
   const remove = async (p: Plugin) => {
     const rs = p.routines === 1 ? "Its routine goes too" : p.routines > 1 ? `Its ${p.routines} routines go too` : "Its routines go too";
-    if (!confirm(`Delete the plugin ${p.name}? ${rs}, and so does its MCP server account. Its token stops working.`)) return;
+    if (!(await confirmDialog({ title: `Delete the plugin ${p.name}?`, message: `${rs}, and so does its MCP server account. Its token stops working.`, confirmLabel: "Delete plugin", danger: true }))) return;
     try {
       await api.deletePlugin(p.id);
       if (made?.plugin.id === p.id) setMade(null);
@@ -748,7 +749,7 @@ function SkillsCard(props: { onError: (msg: string) => void; onNotice: (msg: str
     load();
   }, []);
   const remove = async (s: Skill) => {
-    if (!confirm(`Delete the skill ${s.name}? Agents that have it lose it right away.`)) return;
+    if (!(await confirmDialog({ title: `Delete the skill ${s.name}?`, message: "Agents that have it lose it right away.", confirmLabel: "Delete skill", danger: true }))) return;
     try {
       await api.deleteSkill(s.id);
       load();
@@ -894,7 +895,7 @@ function TokensCard(props: { onError: (msg: string) => void }) {
       .catch(() => {});
   }, []);
   const revoke = async (t: ApiToken) => {
-    if (!confirm(`Revoke ${t.name}? Whatever uses this token stops working right away.`)) return;
+    if (!(await confirmDialog({ title: `Revoke ${t.name}?`, message: "Whatever uses this token stops working right away.", confirmLabel: "Revoke token", danger: true }))) return;
     try {
       await api.deleteToken(t.id);
       if (made?.id === t.id) setMade(null);

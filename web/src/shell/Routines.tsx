@@ -9,6 +9,7 @@ import { Avatar } from "./Avatar";
 import { Icon } from "./icons";
 import { shortTime } from "./format";
 import { groupByProject, useProjects } from "../projects";
+import { confirmDialog } from "../dialog";
 
 const localTZ = (() => {
   try {
@@ -569,7 +570,7 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
                   type="button"
                   class="rt-link"
                   onClick={async () => {
-                    if (secret || confirm("Make a new secret? The old one stops working.")) {
+                    if (secret || (await confirmDialog({ title: "Make a new secret?", message: "The old one stops working right away.", confirmLabel: "New secret", danger: true }))) {
                       const r = await api.rotateSecret(saved.id);
                       setSecret(r.secret ?? "");
                     }
@@ -614,7 +615,7 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
           <button
             class="sh-btn small"
             onClick={async () => {
-              if (!confirm(`Delete the routine ${saved.name}?`)) return;
+              if (!(await confirmDialog({ title: `Delete the routine ${saved.name}?`, confirmLabel: "Delete routine", danger: true }))) return;
               await api.deleteRoutine(saved.id);
               onDone();
             }}

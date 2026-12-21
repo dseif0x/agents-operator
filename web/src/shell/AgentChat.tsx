@@ -14,6 +14,7 @@ import { RoutineList, triggerIcon } from "./Routines";
 import { loadDraft, saveDraft } from "../drafts";
 import { followMediaLoads } from "../followMedia";
 import { insertText, placeCaret, SpeechButton, SpeechStatus, useSpeech } from "../speech";
+import { confirmDialog, errorDialog, promptCheckDialog } from "../dialog";
 
 type Block =
   | { type: "user"; item: ConvItem }
@@ -924,7 +925,7 @@ function SessionMenu({ session }: { session: Session }) {
     try {
       await fn();
     } catch (e) {
-      alert((e as Error).message);
+      errorDialog(e);
     }
   };
   const moveTo = (projectId: string) => act(() => api.setSessionProject(session.id, projectId));
@@ -993,7 +994,7 @@ function SessionMenu({ session }: { session: Session }) {
             class="danger"
             onClick={() =>
               act(async () => {
-                if (!confirm(`Delete ${session.name}? Its workspace and conversation are deleted too.`)) return;
+                if (!(await confirmDialog({ title: `Delete ${session.name}?`, message: "Its workspace and conversation are deleted too.", confirmLabel: "Delete agent", danger: true }))) return;
                 await api.deleteSession(session.id);
                 navigate("/");
               })
@@ -1013,14 +1014,17 @@ function SessionMenu({ session }: { session: Session }) {
  * own workspace and conversation, and the memories only if the owner says so.
  */
 async function duplicateAgent(session: Session) {
-  const name = prompt(
-    `A new agent with the settings of ${session.name}, with its own workspace and conversation.\n\nName (leave empty for the next free number):`,
-    "",
-  );
-  if (name === null) return;
   const { memories } = await api.memories(session.id);
-  const copyMemories = memories.length > 0 && confirm(`Copy its ${memories.length === 1 ? "memory" : `${memories.length} memories`} as well?`);
-  const created = await api.duplicateSession(session.id, { name: name.trim(), memories: copyMemories });
+  const answer = await promptCheckDialog({
+    title: `Duplicate ${session.name}`,
+    message: "A new agent with the same settings, with its own workspace and conversation.",
+    label: "Name",
+    placeholder: "Empty: the next free number",
+    checkLabel: memories.length > 0 ? `Copy its ${memories.length === 1 ? "memory" : `${memories.length} memories`} as well` : undefined,
+    confirmLabel: "Duplicate agent",
+  });
+  if (!answer) return;
+  const created = await api.duplicateSession(session.id, { name: answer.value.trim(), memories: answer.checked });
   navigate(`/sessions/${created.id}`);
 }
 
@@ -1402,8 +1406,9 @@ function ModelPicker({ session }: { session: Session }) {
     try {
       await api.setModel(session.id, id);
     } catch (e) {
+      // The menu is closed by now: its own line shows only when it is opened again.
       setErr((e as Error).message);
-      alert((e as Error).message);
+      errorDialog(e, "Cannot switch the model");
     }
   };
   return (
