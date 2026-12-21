@@ -224,10 +224,32 @@ type Speech struct {
 	Language string
 	// Timeout is how long the hub waits for the service.
 	Timeout time.Duration
+	// StreamURL is the WebSocket address of a streaming speech-to-text
+	// service (ws:// or wss://; http(s) is read as such): with it the UI
+	// writes what is said into the field while it is said. Empty: every
+	// dictation is one recording, transcribed after it ends.
+	StreamURL string
 }
 
 // Enabled reports whether speech input is configured.
 func (s Speech) Enabled() bool { return s.URL != "" }
+
+// StreamEnabled reports whether live dictation is configured. It comes on
+// top of speech input: the UI falls back to a recording when the stream
+// fails, so it is off without a URL to post recordings to.
+func (s Speech) StreamEnabled() bool { return s.Enabled() && s.StreamURL != "" }
+
+// StreamKey is the key to send to the streaming service: the API key, when
+// the stream is on the host the recordings go to. A key made for one
+// service is not handed to another.
+func (s Speech) StreamKey() string {
+	a, errA := url.Parse(s.URL)
+	b, errB := url.Parse(s.StreamURL)
+	if errA != nil || errB != nil || !strings.EqualFold(a.Host, b.Host) {
+		return ""
+	}
+	return s.APIKey
+}
 
 // Offline is what the hub knows of offline sessions. The chart's second
 // NetworkPolicy does the work: it selects the pods the hub labels offline
@@ -478,11 +500,12 @@ func load(get lookup) (*Config, error) {
 		}
 	}
 	c.Speech = Speech{
-		URL:      strings.TrimRight(str("SPEECH_URL", ""), "/"),
-		APIKey:   str("SPEECH_API_KEY", ""),
-		Model:    str("SPEECH_MODEL", "whisper-1"),
-		Language: str("SPEECH_LANGUAGE", ""),
-		Timeout:  dur("SPEECH_TIMEOUT", time.Minute),
+		URL:       strings.TrimRight(str("SPEECH_URL", ""), "/"),
+		APIKey:    str("SPEECH_API_KEY", ""),
+		Model:     str("SPEECH_MODEL", "whisper-1"),
+		Language:  str("SPEECH_LANGUAGE", ""),
+		Timeout:   dur("SPEECH_TIMEOUT", time.Minute),
+		StreamURL: speechStreamURL(str("SPEECH_STREAM_URL", "")),
 	}
 	if err := c.Speech.validate(); err != nil {
 		errs = append(errs, err)
@@ -587,11 +610,28 @@ func splitAddr(addr string) (string, int, error) {
 
 var speechLanguageRE = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
 
+// speechStreamURL is a stream address as a WebSocket's: http is read as ws,
+// https as wss. Anything else is left for validate to refuse.
+func speechStreamURL(s string) string {
+	if rest, ok := strings.CutPrefix(s, "http://"); ok {
+		return "ws://" + rest
+	}
+	if rest, ok := strings.CutPrefix(s, "https://"); ok {
+		return "wss://" + rest
+	}
+	return s
+}
+
 // validate checks the speech settings; all of them are optional.
 func (s Speech) validate() error {
 	if s.URL != "" {
 		if u, err := url.Parse(s.URL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return fmt.Errorf("%sSPEECH_URL must be an absolute http(s) URL without credentials or a query, such as http://whisper:8000/v1", Prefix)
+		}
+	}
+	if s.StreamURL != "" {
+		if u, err := url.Parse(s.StreamURL); err != nil || u.Host == "" || (u.Scheme != "ws" && u.Scheme != "wss") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("%sSPEECH_STREAM_URL must be an absolute ws(s) or http(s) URL without credentials or a query, such as ws://whisper:8000/stream", Prefix)
 		}
 	}
 	if s.Language != "" && !speechLanguageRE.MatchString(s.Language) {

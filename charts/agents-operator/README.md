@@ -124,6 +124,7 @@ Kubernetes: `>=1.27.0-0`
 | speech.existingSecretKey | string | `"apiKey"` | Key in speech.existingSecret |
 | speech.language | string | `""` | Language of the recordings as an ISO 639-1 code (e.g. `de`); empty = the service detects it |
 | speech.model | string | `"whisper-1"` | Model the service is asked for (a local server's own name for it, e.g. `Systran/faster-whisper-small`) |
+| speech.streamUrl | string | `""` | WebSocket address of a streaming speech-to-text service (`ws://`, `wss://`; `http(s)://` is read as such), e.g. `ws://whisper.ai.svc:8000/stream`: the words then appear in the message field while they are spoken (the protocol is in docs/OPERATIONS.md, "Live dictation"). Needs `speech.url` as well, which the UI falls back to; empty = every dictation is one recording |
 | speech.timeout | string | `"60s"` | How long the hub waits for the service to transcribe one recording |
 | speech.url | string | `""` | Base URL of a speech-to-text service with the OpenAI transcription API (the hub posts recordings to `<url>/audio/transcriptions`), e.g. `http://whisper.ai.svc:8000/v1` or `https://api.openai.com/v1`. Set, the UI's message fields get a microphone button; empty = speech input off |
 | tolerations | list | `[]` | Hub tolerations |

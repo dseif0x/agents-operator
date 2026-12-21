@@ -151,7 +151,7 @@ func run() error {
 			K8sNamespaceWrite: cfg.RunnerNamespaceWrite, Namespace: cfg.Namespace,
 			K8sSandbox: cfg.Sandbox.Enabled, SandboxDomain: sandboxDomain(cfg.Sandbox), Sandbox: rcfg,
 			Egress: egressPolicy, EgressAllowed: egressAllowed(egressPolicy), Offline: cfg.Offline.Enabled,
-			Speech: cfg.Speech.Enabled(),
+			Speech: cfg.Speech.Enabled(), SpeechStream: cfg.Speech.StreamEnabled(),
 		},
 	}
 	// Plugins from the configuration (docs/PLUGINS.md).

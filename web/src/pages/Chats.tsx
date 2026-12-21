@@ -12,7 +12,7 @@ import { Avatar as ShellAvatar } from "../shell/Avatar";
 import { TurnSteps } from "../shell/AgentChat";
 import { previewKind, TextPreview, VideoFile } from "../attachments";
 import { followMediaLoads } from "../followMedia";
-import { insertText, placeCaret, SpeechButton, SpeechStatus, useSpeech } from "../speech";
+import { SpeechButton, SpeechStatus, useSpeech } from "../speech";
 
 // Chats: groups of the owner's agent sessions, like a group chat. The list
 // is on the left (the whole screen on a phone until a chat is open), the
@@ -725,11 +725,7 @@ function Composer(props: { chat: Chat; replyTo: ChatMessage | null; onCancelRepl
   };
 
   // What was dictated goes into the field at the cursor; sending stays with the owner.
-  const speech = useSpeech((spoken) => {
-    const next = insertText(ta.current, text, spoken);
-    setText(next.value);
-    placeCaret(() => ta.current, next.caret);
-  });
+  const speech = useSpeech({ el: () => ta.current, value: text, set: setText });
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (suggest && options.length) {

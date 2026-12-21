@@ -255,6 +255,11 @@ tests:
           content:
             name: AGENTS_OPERATOR_SPEECH_API_KEY
           any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_STREAM_URL
+          any: true
 
   - it: points the hub at a speech-to-text service without a key
     set:
@@ -306,6 +311,37 @@ tests:
           content:
             name: AGENTS_OPERATOR_SPEECH_MODEL
             value: gpt-4o-mini-transcribe
+
+  - it: has no live dictation unless a stream is set
+    set:
+      speech.url: http://whisper.ai.svc:8000/v1
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_STREAM_URL
+          any: true
+
+  - it: points the hub at a streaming speech-to-text service
+    set:
+      speech.url: http://whisper.ai.svc:8000/v1
+      speech.streamUrl: ws://whisper.ai.svc:8000/stream
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_STREAM_URL
+            value: ws://whisper.ai.svc:8000/stream
+
+  - it: ignores a stream without a service for recordings
+    set:
+      speech.streamUrl: ws://whisper.ai.svc:8000/stream
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AGENTS_OPERATOR_SPEECH_STREAM_URL
+          any: true
 
   - it: ignores a speech key without a service
     set:

@@ -335,6 +335,8 @@ export interface SessionDefaults {
   offline?: boolean;
   /** Whether the hub transcribes recordings: the message fields then have a microphone button (speech.tsx). */
   speech: boolean;
+  /** Whether the hub also passes a dictation on while it is spoken: the words then appear in the field as they are said. */
+  speech_stream?: boolean;
 }
 
 // What the hub last said about itself. It comes with the session list, which
@@ -868,4 +870,10 @@ export function subscribeItems(sessionId: string, onItem: (item: ConvItem) => vo
 export function wsUrl(id: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${location.host}/api/v1/sessions/${id}/ws`;
+}
+
+/** The WebSocket of a live dictation (speech.tsx). */
+export function speechStreamUrl(): string {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}/api/v1/speech/stream`;
 }

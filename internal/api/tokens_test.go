@@ -652,7 +652,7 @@ func TestTokenRoutes(t *testing.T) {
 		"POST /api/v1/routines/{id}/secret",
 		"GET /api/v1/push/key", "POST /api/v1/push/subscriptions", "DELETE /api/v1/push/subscriptions", "POST /api/v1/push/test",
 		"POST /api/v1/presence",
-		"POST /api/v1/speech/transcriptions",
+		"POST /api/v1/speech/transcriptions", "GET /api/v1/speech/stream",
 		"POST /api/v1/plugins", "PATCH /api/v1/plugins/{id}", "DELETE /api/v1/plugins/{id}", "POST /api/v1/plugins/{id}/token",
 	}
 	// The routes as the source registers them.
