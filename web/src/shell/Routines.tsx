@@ -2,7 +2,7 @@
 // webhook arrives or when a plugin sends an event. The list and editor live
 // in an agent's details panel and on the Routines page, which also shows the
 // week ahead.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, type CalendarEntry, type Chat, type Plugin, type Routine, type RoutineInput, type RoutineRun, type Schedule, type Session } from "../api";
 import { Link } from "../router";
 import { Avatar } from "./Avatar";
@@ -20,6 +20,9 @@ const localTZ = (() => {
 })();
 
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const fullDays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** The days as the week shows them, Monday first like the calendar; a day's number stays its index in dayNames (0 is Sunday). */
+const weekOrder = [1, 2, 3, 4, 5, 6, 0];
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const kinds: { value: Schedule["kind"]; label: string }[] = [
@@ -74,17 +77,19 @@ export function SchedulePicker({ value, onChange }: { value: Schedule; onChange:
           <>
             <span class="rt-word">on</span>
             <span class="rt-days">
-              {dayNames.map((d, i) => (
+              {weekOrder.map((i) => (
                 <button
                   type="button"
                   class={value.days?.includes(i) ? "on" : ""}
+                  title={fullDays[i]}
+                  aria-pressed={!!value.days?.includes(i)}
                   onClick={() => {
                     const cur = value.days ?? [];
                     const next = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].sort();
                     if (next.length) set({ days: next });
                   }}
                 >
-                  {d.slice(0, 2)}
+                  {dayNames[i].slice(0, 2)}
                 </button>
               ))}
             </span>
@@ -155,7 +160,6 @@ export function SchedulePicker({ value, onChange }: { value: Schedule; onChange:
 /** The schedule in words, as the hub says it. */
 export function describe(s: Schedule): string {
   const at = s.at ?? "09:00";
-  const fullDays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   switch (s.kind) {
     case "once":
       return `Once on ${s.date} at ${at}`;
@@ -237,42 +241,62 @@ export function RoutineList({ sessionId, chatId }: { sessionId?: string; chatId?
         </button>
       )}
       {routines?.map((r) => (
-        <RoutineRow r={r} onOpen={() => setEditing(r)} onChanged={load} />
+        <RoutineRow r={r} onOpen={() => setEditing(r)} onChanged={load} onError={setErr} />
       ))}
     </div>
   );
 }
 
-function RoutineRow({ r, onOpen, onChanged }: { r: Routine; onOpen: () => void; onChanged: () => void }) {
+function RoutineRow({ r, onOpen, onChanged, onError }: { r: Routine; onOpen: () => void; onChanged: () => void; onError: (msg: string) => void }) {
+  const sub = `${r.describe}${r.enabled && r.next_run_at ? ` · next ${shortTime(r.next_run_at)}` : ""}`;
   return (
-    <div class="rt-row" onClick={onOpen}>
+    <div
+      class="rt-row"
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        // The row's own keys only: the switch in it answers for itself.
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        onOpen();
+      }}
+    >
       <Icon name={triggerIcon(r.trigger)} size={16} class={r.enabled ? "cv-ok" : ""} />
       <div class="rt-row-body">
-        <div class="rt-row-name">{r.name}</div>
-        <div class="rt-row-sub">
-          {r.describe}
-          {r.enabled && r.next_run_at ? ` · next ${shortTime(r.next_run_at)}` : ""}
+        <div class="rt-row-name" title={r.name}>
+          {r.name}
+        </div>
+        <div class="rt-row-sub" title={sub}>
+          {sub}
         </div>
       </div>
       {r.last_run && <RunBadge run={r.last_run} />}
       <Toggle
         on={r.enabled}
+        label={`${r.name} enabled`}
         onChange={async (on) => {
-          await api.updateRoutine(r.id, { enabled: on });
-          onChanged();
+          onError("");
+          try {
+            await api.updateRoutine(r.id, { enabled: on });
+            onChanged();
+          } catch (e) {
+            onError((e as Error).message);
+          }
         }}
       />
     </div>
   );
 }
 
-function Toggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
     <button
       type="button"
       class={`rt-toggle ${on ? "on" : ""}`}
       role="switch"
       aria-checked={on}
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
         onChange(!on);
@@ -313,7 +337,7 @@ function FiltersEditor({ filters, onChange, paths, pathPlaceholder, valuePlaceho
           />
           <span>=</span>
           <input class="rt-input" value={f.value} placeholder={valuePlaceholder} onInput={(e) => onChange(filters.map((x, j) => (j === i ? { ...x, value: (e.target as HTMLInputElement).value } : x)))} />
-          <button class="sh-icon-btn" onClick={() => onChange(filters.filter((_, j) => j !== i))}>
+          <button type="button" class="sh-icon-btn" title="Remove filter" onClick={() => onChange(filters.filter((_, j) => j !== i))}>
             <Icon name="x" size={14} />
           </button>
         </div>
@@ -506,7 +530,8 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
           <Icon name="chevronLeft" size={18} />
         </button>
         <span>{saved ? saved.name : "New routine"}</span>
-        <span style={{ width: 30 }} />
+        {/* as wide as the Back button, so the title is in the middle */}
+        <div style={{ width: 30, flex: "none" }} />
       </div>
       {err && <div class="cv-error">{err}</div>}
       <label class="rt-label">Name</label>
@@ -570,9 +595,13 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
                   type="button"
                   class="rt-link"
                   onClick={async () => {
-                    if (secret || (await confirmDialog({ title: "Make a new secret?", message: "The old one stops working right away.", confirmLabel: "New secret", danger: true }))) {
+                    if (!secret && !(await confirmDialog({ title: "Make a new secret?", message: "The old one stops working right away.", confirmLabel: "New secret", danger: true }))) return;
+                    setErr("");
+                    try {
                       const r = await api.rotateSecret(saved.id);
                       setSecret(r.secret ?? "");
+                    } catch (e) {
+                      setErr((e as Error).message);
                     }
                   }}
                 >
@@ -616,8 +645,13 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
             class="sh-btn small"
             onClick={async () => {
               if (!(await confirmDialog({ title: `Delete the routine ${saved.name}?`, confirmLabel: "Delete routine", danger: true }))) return;
-              await api.deleteRoutine(saved.id);
-              onDone();
+              setErr("");
+              try {
+                await api.deleteRoutine(saved.id);
+                onDone();
+              } catch (e) {
+                setErr((e as Error).message);
+              }
             }}
           >
             Delete
@@ -633,7 +667,11 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
               <RunBadge run={run} />
               <span class="t">{shortTime(run.scheduled_for ?? run.started_at)}</span>
               <span class="src">{run.source === "test" ? "test" : run.source}</span>
-              {run.error && <span class="err">{run.error}</span>}
+              {run.error && (
+                <span class="err" title={run.error}>
+                  {run.error}
+                </span>
+              )}
             </div>
           ))}
         </>
@@ -656,13 +694,43 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
   const [entries, setEntries] = useState<CalendarEntry[]>([]);
   const [editing, setEditing] = useState<{ routine: Routine | null; target: { session_id?: string; chat_id?: string } } | null>(null);
   const [picking, setPicking] = useState(false);
+  const [err, setErr] = useState("");
   const end = useMemo(() => new Date(week.getTime() + 7 * 86400000), [week]);
   const load = () => {
-    api.routines().then((r) => setRoutines(r.routines));
-    api.routineCalendar(week, end).then((r) => setEntries(r.entries));
+    setErr("");
+    const failed = (e: unknown) => setErr((e as Error).message);
+    api.routines().then((r) => setRoutines(r.routines)).catch(failed);
+    api.routineCalendar(week, end).then((r) => setEntries(r.entries)).catch(failed);
   };
   useEffect(load, [week]);
+  // The "New routine" menu closes on Escape and on a click beside it.
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!picking) return;
+    const away = (e: MouseEvent) => {
+      if (!menu.current?.contains(e.target as Node)) setPicking(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setPicking(false);
+    addEventListener("mousedown", away);
+    addEventListener("keydown", key);
+    return () => {
+      removeEventListener("mousedown", away);
+      removeEventListener("keydown", key);
+    };
+  }, [picking]);
   const byId = useMemo(() => new Map((routines ?? []).map((r) => [r.id, r])), [routines]);
+  // All routines by their agent or chat, each under one heading, in the
+  // order the targets first come in the list.
+  const byTarget = useMemo(() => {
+    const groups = new Map<string, Routine[]>();
+    for (const r of routines ?? []) {
+      const key = r.session_id ? `agent ${r.session_id}` : `chat ${r.chat_id}`;
+      const group = groups.get(key);
+      if (group) group.push(r);
+      else groups.set(key, [r]);
+    }
+    return [...groups.values()];
+  }, [routines]);
   const targetName = (r: Routine) => (r.session_id ? sessions.find((s) => s.id === r.session_id)?.name : chats.find((c) => c.id === r.chat_id)?.name) ?? "?";
   const days = Array.from({ length: 7 }, (_, i) => new Date(week.getTime() + i * 86400000));
   const today = new Date().toDateString();
@@ -705,12 +773,12 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
         <h2>Routines</h2>
         <span style={{ flex: 1 }} />
         <span class="rt-hint">Times in {localTZ}</span>
-        <div class="sh-menu-wrap">
-          <button class="sh-btn small primary" onClick={() => setPicking((p) => !p)}>
+        <div class="sh-menu-wrap" ref={menu}>
+          <button class="sh-btn small primary" aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
             <Icon name="plus" size={14} /> New routine
           </button>
           {picking && (
-            <div class="sh-menu sh-target-menu">
+            <div class="sh-menu sh-target-menu" role="menu">
               <div class="sh-menu-scroll">
               {targetGroups.map((g, i) => (
                 <>
@@ -744,14 +812,15 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
           )}
         </div>
       </div>
+      {err && <div class="cv-error">{err}</div>}
       <div class="rt-week-nav">
-        <button class="sh-icon-btn" onClick={() => setWeek(new Date(week.getTime() - 7 * 86400000))}>
+        <button class="sh-icon-btn" title="Previous week" onClick={() => setWeek(new Date(week.getTime() - 7 * 86400000))}>
           <Icon name="chevronLeft" size={17} />
         </button>
         <button class="sh-btn small" onClick={() => setWeek(startOfWeek(new Date()))}>
           Today
         </button>
-        <button class="sh-icon-btn" onClick={() => setWeek(new Date(week.getTime() + 7 * 86400000))}>
+        <button class="sh-icon-btn" title="Next week" onClick={() => setWeek(new Date(week.getTime() + 7 * 86400000))}>
           <Icon name="chevronRight" size={17} />
         </button>
         <b>
@@ -793,13 +862,16 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
           {upcoming.length === 0 && <div class="rt-hint">Nothing scheduled this week.</div>}
           {upcoming.map((e) => {
             const r = byId.get(e.routine_id);
+            const sub = `${new Date(e.at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${r ? targetName(r) : ""}`;
             return (
               <div class="rt-up">
                 <span class="dot" />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div class="rt-row-name">{r?.name}</div>
-                  <div class="rt-row-sub">
-                    {new Date(e.at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {r ? targetName(r) : ""}
+                  <div class="rt-row-name" title={r?.name}>
+                    {r?.name}
+                  </div>
+                  <div class="rt-row-sub" title={sub}>
+                    {sub}
                   </div>
                 </div>
                 {r?.session_id && <Avatar id={r.session_id} size={22} />}
@@ -810,16 +882,22 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
       </div>
       <div class="rt-all">
         <div class="rt-label">All routines</div>
+        {routines === null && !err && <div class="rt-hint">Loading…</div>}
         {routines?.length === 0 && <div class="rt-hint">No routines yet.</div>}
-        {routines?.map((r) => (
-          <div class="rt-all-row">
-            <span class="rt-target">
-              {r.session_id ? <Avatar id={r.session_id} size={20} /> : <Icon name="chats" size={16} />}
-              <Link href={r.session_id ? `/sessions/${r.session_id}` : `/chats/${r.chat_id}`}>{targetName(r)}</Link>
-            </span>
-            <RoutineRow r={r} onOpen={() => setEditing({ routine: r, target: {} })} onChanged={load} />
-          </div>
-        ))}
+        {byTarget.map((group) => {
+          const first = group[0];
+          return (
+            <div class="rt-all-row">
+              <span class="rt-target">
+                {first.session_id ? <Avatar id={first.session_id} size={20} /> : <Icon name="chats" size={16} />}
+                <Link href={first.session_id ? `/sessions/${first.session_id}` : `/chats/${first.chat_id}`}>{targetName(first)}</Link>
+              </span>
+              {group.map((r) => (
+                <RoutineRow r={r} onOpen={() => setEditing({ routine: r, target: {} })} onChanged={load} onError={setErr} />
+              ))}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
