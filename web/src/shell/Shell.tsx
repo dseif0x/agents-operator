@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type Project, type Session, type User } from "../api";
 import { useProjects } from "../projects";
+import { confirmDialog, errorDialog, promptDialog } from "../dialog";
 import { Link, navigate, type Route } from "../router";
 import { applyTheme, currentTheme } from "../theme";
 import { Chats } from "../pages/Chats";
@@ -588,7 +589,7 @@ function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: H
     try {
       await fn();
     } catch (e) {
-      alert((e as Error).message);
+      errorDialog(e);
     }
   };
   // Below the button, its right edge on the button's, kept on the screen.
@@ -606,7 +607,7 @@ function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: H
       <button
         onClick={() =>
           act(async () => {
-            const name = prompt("Rename the project:", project.name);
+            const name = await promptDialog({ title: `Rename ${project.name}`, label: "Name", initial: project.name, confirmLabel: "Rename project", required: true });
             if (name?.trim() && name.trim() !== project.name) await api.renameProject(project.id, name.trim());
           })
         }
@@ -618,7 +619,7 @@ function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: H
         class="danger"
         onClick={() =>
           act(async () => {
-            if (!confirm(`Dissolve ${project.name}? Its agents and chats stay, without a project.`)) return;
+            if (!(await confirmDialog({ title: `Dissolve ${project.name}?`, message: "Its agents and chats stay, without a project.", confirmLabel: "Dissolve project", danger: true }))) return;
             await api.deleteProject(project.id);
           })
         }

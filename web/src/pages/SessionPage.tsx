@@ -6,6 +6,7 @@ import { KeyBar } from "../components/KeyBar";
 import { activityLabel, stateLabel, timeAgo } from "../util";
 import { toggleTheme } from "../theme";
 import { unwrapLines } from "../unwrap";
+import { confirmDialog } from "../dialog";
 
 export function SessionPage({ id }: { id: string }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -138,9 +139,9 @@ export function SessionPage({ id }: { id: string }) {
     }
   };
 
-  const del = () => {
+  const del = async () => {
     if (!session) return;
-    if (!confirm(`Delete "${session.name}" and its volume? This cannot be undone.`)) return;
+    if (!(await confirmDialog({ title: `Delete ${session.name}?`, message: "Its volume is deleted too. This cannot be undone.", confirmLabel: "Delete session", danger: true }))) return;
     act("delete", () => api.deleteSession(id).then(() => navigate("/", true)));
   };
 
