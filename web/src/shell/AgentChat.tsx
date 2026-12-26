@@ -812,7 +812,7 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
                   <span class="cv-file">
                     <Icon name="file" size={15} />
                     <span>{f.name}</span>
-                    <button class="sh-icon-btn" style={{ width: 22, height: 22 }} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}>
+                    <button class="sh-icon-btn" style={{ width: 22, height: 22 }} title={`Remove ${f.name}`} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}>
                       <Icon name="x" size={13} />
                     </button>
                   </span>
