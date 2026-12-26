@@ -226,6 +226,37 @@ What to know:
 - **Network.** The chart does not restrict the hub's own egress, so nothing has to be opened there. If your cluster does (a default-deny policy in the hub's namespace), allow the hub pod to reach the service's address and port. Session pods need no access to it, and the chart's session NetworkPolicy is unchanged. The browser never talks to the service.
 - **Failures** show under the message field: the microphone is blocked or missing, the service cannot be reached, did not answer in time, or answered with an error status (the hub passes on the status, not the service's message).
 
+### Live dictation
+
+With a streaming speech-to-text service the words appear in the message field while you speak, instead of all at once after you stop. It comes on top of the above: set `speech.streamUrl` to the service's WebSocket address, next to `speech.url`.
+
+```yaml
+speech:
+  url: http://whisper.ai.svc.cluster.local:8000/v1        # recordings, and what the UI falls back to
+  streamUrl: ws://whisper.ai.svc.cluster.local:8000/stream # the whole address; wss:// for TLS, http(s):// is read as ws(s)://
+```
+
+There is no common API for this as there is for transcribing a file, so the hub speaks a small protocol of its own, and a service has to speak it (or get a small adapter in front that does). On one WebSocket connection per dictation:
+
+| Direction | Frame | Meaning |
+|---|---|---|
+| to the service | binary | audio: PCM, 16-bit signed little-endian, mono, 16 kHz, in pieces of any length (the UI sends 40 ms at a time) |
+| to the service | text `{"type":"end"}` | no more audio; the final text, please |
+| to the service | text `{"type":"cancel"}` | the dictation is thrown away; no answer is expected |
+| from the service | text `{"type":"partial","text":"…"}` | what has been recognised so far: always the whole utterance, not what is new. Sent whenever it changes; later ones may correct earlier ones |
+| from the service | text `{"type":"final","text":"…"}` | the text of the whole dictation, once, after `end`; the service then closes the connection |
+| from the service | text `{"type":"error","text":"…"}` | the service gives up on this dictation (the UI keeps the words it has and does not show the service's message) |
+
+Further fields in these messages are passed on and ignored by the UI. The hub sends the key of `speech.existingSecret` as a bearer token in the WebSocket handshake when `speech.streamUrl` is on the same host and port as `speech.url`, and no key otherwise: a key made for one service is not handed to another.
+
+What to know, where it differs from a recording:
+
+- **In the field.** The words are written at the cursor, and each new version of them replaces the last one; when you stop, the final text replaces them for good. What was in the field before stays as it was. You can type while you dictate: before or after the words, your typing is kept and the words keep arriving in their place. If you change the words themselves while they are still arriving (or send the message), the dictation ends there and the field stays as you left it. Cancel or Escape takes the dictated words out again. Sending is still yours to do.
+- **Where the audio goes.** As for a recording: from the browser to the hub over a WebSocket on the hub's own origin (`GET /api/v1/speech/stream`, with the login cookie and the Origin check of the terminal; API tokens cannot use it), and from the hub to the service at `speech.streamUrl`. The hub passes frames through its memory one at a time and stores and logs neither audio nor text. From the browser it passes on audio, `end` and `cancel`, and nothing else.
+- **Falling back.** The UI dictates live when the hub says it can (`defaults.speech_stream`) and the browser has an `AudioWorklet`. When the stream cannot be set up (the service is down, an ingress does not pass WebSockets on that path) the same click makes a recording instead, without a message; `speech.url` is what that needs.
+- **Limits.** The UI ends a dictation after 5 minutes; the hub cuts one off ten seconds later, after 10 MiB of audio (a little more than that time at 16 kHz), or when no audio has arrived for 30 seconds. After `end` the service has `speech.timeout` to send the final text; the UI waits 15 seconds for it and otherwise keeps the words as they stand.
+- **Ingress.** The connection is a WebSocket like the terminal's and needs nothing the terminal does not already need.
+
 ## Using the API from a program
 
 The web UI is a client of the REST API under `/api/v1`, and a program can be one as well. It signs in with a personal API token instead of the browser login: on the account page, **API tokens → Add token**, pick what it is for and copy the token when it is shown. That is the only time: the hub keeps a hash. The program sends it as a bearer token; it needs neither a cookie nor the CSRF header.
@@ -287,7 +318,7 @@ Things to know:
 - Hub: distroless, non-root, read-only root. Cookies `HttpOnly; Secure; SameSite=Lax`, rotated on login. CSRF header on every non-GET API call with a cookie. WebSocket `Origin` checked against the public host. Host header allowlist (`allowedHosts` + the public host). Login lockout after 10 failures per IP for 15 minutes. argon2id passwords.
 - API tokens: 32 random bytes, stored as SHA-256, shown once. Made and revoked in the browser only. Open to them is a fixed list of routes (no account changes, no terminal), for a restricted token only its sessions; failed tokens lock an address out of token requests the way failed logins lock it out of the login. Revoke the ones the account page shows as never or long ago used.
 - Runner tokens: 32 random bytes per session, rotated on every start, never logged.
-- Speech input (off by default): recordings pass through the hub's memory to the service at `speech.url` and are neither stored nor logged; the service's key comes from a Secret and stays in the hub. With a hosted service, what you dictate leaves your network.
+- Speech input (off by default): recordings pass through the hub's memory to the service at `speech.url` and are neither stored nor logged; the service's key comes from a Secret and stays in the hub. With a hosted service, what you dictate leaves your network. Live dictation (`speech.streamUrl`) goes the same way frame by frame, over a WebSocket that needs the browser login and checks the `Origin`.
 - The Role is namespace-scoped with exactly: pods (get, list, watch, create, delete), pods/log (get), persistentvolumeclaims (get, list, watch, create, delete), secrets (get, list, watch, create, update, delete), events (create), and with the session NetworkPolicy (the default) networkpolicies (get, list, create, update, delete) for sessions' local network access. Only `runner.serviceAccount.namespaceWrite` (serviceaccounts here, rolebindings anywhere, `bind` on the two ClusterRoles) and `runner.sandbox.enabled` (sandbox namespaces, rolebindings, `bind` on the two sandbox roles; see [Sandbox clusters](#sandbox-clusters)) add anything beyond that. Check with `kubectl auth can-i --list --as=system:serviceaccount:<ns>:<release>-agents-operator`.
 
 ## Metrics
@@ -310,6 +341,8 @@ Things to know:
 | a program gets `403` with a token | the route is not open to API tokens, or not to one restricted to sessions; see [Using the API from a program](#using-the-api-from-a-program) |
 | `421 host not allowed` | add the host to `allowedHosts` or fix `publicUrl` |
 | no microphone button in the message field | `speech.url` is not set, the page is not served over https, or the browser has no `MediaRecorder` |
+| the words appear only after stopping although `speech.streamUrl` is set | the stream could not be set up and the UI recorded instead: the hub log says `speech stream service unreachable` with the reason (the address, a NetworkPolicy, a service that has no WebSocket there); `GET /api/v1/sessions` shows `defaults.speech_stream`; the browser needs `AudioWorklet` |
+| "The dictation ended: …" under the message field | the hub closed the stream and says why: a limit (5 minutes, 30 s without audio), or the service closed the connection or did not send the final text within `speech.timeout`. The words so far stay in the field |
 | "the speech service cannot be reached" or "answered 4xx/5xx" | from the hub pod: the address in `speech.url`, a NetworkPolicy in the hub's namespace, the key in `speech.existingSecret`, the model name; the hub log has the status |
 | orphaned pods/PVCs | the reconciler deletes labelled objects without a row after 2 minutes and logs it |
 

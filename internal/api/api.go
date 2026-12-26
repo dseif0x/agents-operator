@@ -44,6 +44,9 @@ type Server struct {
 	// keepalive is how often the event stream pings; 0 is 25 s. Tests
 	// shorten it.
 	keepalive time.Duration
+	// speechLimits bound a live dictation; zero values are the defaults.
+	// Tests shorten them.
+	speechLimits speechLimits
 }
 
 type ctxKey int

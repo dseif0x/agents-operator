@@ -77,6 +77,10 @@ type Defaults struct {
 	// Speech is whether the hub transcribes recordings (config.Speech): the
 	// UI then shows a microphone button next to its message fields.
 	Speech bool `json:"speech"`
+	// SpeechStream is whether the hub also passes a dictation on as it is
+	// spoken (config.Speech.StreamURL): the UI then writes the words into
+	// the field while they are said.
+	SpeechStream bool `json:"speech_stream"`
 }
 
 // Service is the session business logic.

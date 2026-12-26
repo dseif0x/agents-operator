@@ -13,7 +13,7 @@ import { agentLabel, agentStatus, longTime, shortTime } from "./format";
 import { RoutineList, triggerIcon } from "./Routines";
 import { loadDraft, saveDraft } from "../drafts";
 import { followMediaLoads } from "../followMedia";
-import { insertText, placeCaret, SpeechButton, SpeechStatus, useSpeech } from "../speech";
+import { SpeechButton, SpeechStatus, useSpeech } from "../speech";
 
 type Block =
   | { type: "user"; item: ConvItem }
@@ -735,11 +735,7 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
   }, [foreground, session.id]);
 
   // What was dictated goes into the field at the cursor; sending stays with the owner.
-  const speech = useSpeech((spoken) => {
-    const next = insertText(ta.current, text, spoken);
-    setText(next.value);
-    placeCaret(() => ta.current, next.caret);
-  });
+  const speech = useSpeech({ el: () => ta.current, value: text, set: setText });
 
   const touch = matchMedia("(pointer: coarse)").matches;
   const empty = !text.trim() && files.length === 0;

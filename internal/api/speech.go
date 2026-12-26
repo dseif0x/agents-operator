@@ -31,6 +31,7 @@ import (
 
 func (s *Server) speechRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/speech/transcriptions", s.transcribe)
+	mux.HandleFunc("GET /api/v1/speech/stream", s.speechStream)
 }
 
 const (

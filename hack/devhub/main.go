@@ -45,15 +45,16 @@ func main() {
 	envFile := flag.String("env-file", "", "KEY=VALUE lines every runner gets")
 	dataDir := flag.String("data", "", "where runners keep their homes and workspaces (default: a temp dir)")
 	speechURL := flag.String("speech-url", "", "base URL of an OpenAI-compatible speech-to-text API for the microphone button, such as http://127.0.0.1:8000/v1 (default: off)")
+	speechStreamURL := flag.String("speech-stream-url", "", "WebSocket address of a streaming speech-to-text service for live dictation, such as ws://127.0.0.1:8000/stream; needs -speech-url as well (default: off)")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if err := run(*listen, *runnerBin, *envFile, *dataDir, *speechURL, log); err != nil {
+	if err := run(*listen, *runnerBin, *envFile, *dataDir, config.Speech{URL: strings.TrimRight(*speechURL, "/"), StreamURL: *speechStreamURL, Model: "whisper-1", Timeout: time.Minute}, log); err != nil {
 		log.Error("devhub", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(listen, runnerBin, envFile, dataDir, speechURL string, log *slog.Logger) error {
+func run(listen, runnerBin, envFile, dataDir string, speech config.Speech, log *slog.Logger) error {
 	ctx := context.Background()
 	if dataDir == "" {
 		d, err := os.MkdirTemp("", "devhub-")
@@ -75,7 +76,7 @@ func run(listen, runnerBin, envFile, dataDir, speechURL string, log *slog.Logger
 	proxy := &term.Proxy{Resolver: pods, OriginPatterns: []string{listen, "localhost:*", "127.0.0.1:*"}, Log: log}
 	svc := &session.Service{
 		Store: st, Term: proxy, Broker: session.NewBroker(), GitHub: &github.Client{}, Log: log,
-		Defaults: session.Defaults{PVCSize: "1Gi", Autonomous: true, Speech: speechURL != ""},
+		Defaults: session.Defaults{PVCSize: "1Gi", Autonomous: true, Speech: speech.Enabled(), SpeechStream: speech.StreamEnabled()},
 	}
 	pods.svc = svc
 	svc.Orch = pods
@@ -87,7 +88,7 @@ func run(listen, runnerBin, envFile, dataDir, speechURL string, log *slog.Logger
 	srv := &api.Server{
 		Cfg: &config.Config{
 			AllowedHosts: []string{listen, "localhost", "127.0.0.1"},
-			Speech:       config.Speech{URL: strings.TrimRight(speechURL, "/"), Model: "whisper-1", Timeout: time.Minute},
+			Speech:       speech,
 		}, Store: st, Sessions: svc,
 		Auth:    auth.PasswordAuthenticator{Users: st.Users()},
 		Cookies: auth.NewSessions(secret, false, st.Users()),

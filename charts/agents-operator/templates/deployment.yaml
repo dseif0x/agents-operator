@@ -185,6 +185,10 @@ spec:
               value: {{ .language | quote }}
             - name: AGENTS_OPERATOR_SPEECH_TIMEOUT
               value: {{ .timeout | quote }}
+            {{- if .streamUrl }}
+            - name: AGENTS_OPERATOR_SPEECH_STREAM_URL
+              value: {{ .streamUrl | quote }}
+            {{- end }}
             {{- if .existingSecret }}
             - name: AGENTS_OPERATOR_SPEECH_API_KEY
               valueFrom:

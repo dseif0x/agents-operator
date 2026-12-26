@@ -208,6 +208,8 @@ speech:
   language: ""
   # -- How long the hub waits for the service to transcribe one recording
   timeout: 60s
+  # -- WebSocket address of a streaming speech-to-text service (`ws://`, `wss://`; `http(s)://` is read as such), e.g. `ws://whisper.ai.svc:8000/stream`: the words then appear in the message field while they are spoken (the protocol is in docs/OPERATIONS.md, "Live dictation"). Needs `speech.url` as well, which the UI falls back to; empty = every dictation is one recording
+  streamUrl: ""
   # -- Existing Secret holding the service's API key, sent as a bearer token; empty = no key is sent
   existingSecret: ""
   # -- Key in speech.existingSecret

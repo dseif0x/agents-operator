@@ -228,15 +228,53 @@ func TestLoadSpeech(t *testing.T) {
 	if s := c.Speech; s.URL != "https://api.openai.com/v1" || s.APIKey != "sk-x" || s.Model != "gpt-4o-mini-transcribe" || s.Language != "de" || s.Timeout != 90*time.Second {
 		t.Errorf("speech = %+v", s)
 	}
+	// Live dictation: off without a stream address, and without a service
+	// to post recordings to, which the UI falls back on.
+	if c.Speech.StreamEnabled() || c.Speech.StreamKey() != "" {
+		t.Errorf("a stream without an address: %+v", c.Speech)
+	}
+	c, err = load(with(map[string]string{"AGENTS_OPERATOR_SPEECH_STREAM_URL": "ws://whisper.ai.svc:8000/stream"}))
+	if err != nil || c.Speech.Enabled() || c.Speech.StreamEnabled() {
+		t.Fatalf("a stream without a URL for recordings: %+v, %v", c, err)
+	}
+	// The address is a WebSocket's, however it is written; the key goes to
+	// the stream only when it is on the host the recordings go to.
+	for given, want := range map[string]struct {
+		url string
+		key string
+	}{
+		"ws://whisper.ai.svc:8000/stream":        {"ws://whisper.ai.svc:8000/stream", "k"},
+		"http://WHISPER.ai.svc:8000/v1/realtime": {"ws://WHISPER.ai.svc:8000/v1/realtime", "k"},
+		"https://whisper.ai.svc:8000/stream/":    {"wss://whisper.ai.svc:8000/stream/", "k"},
+		"wss://stt.example.com/stream":           {"wss://stt.example.com/stream", ""},
+		"ws://whisper.ai.svc:9000/stream":        {"ws://whisper.ai.svc:9000/stream", ""},
+	} {
+		c, err = load(with(map[string]string{
+			"AGENTS_OPERATOR_SPEECH_URL":        "http://whisper.ai.svc:8000/v1",
+			"AGENTS_OPERATOR_SPEECH_API_KEY":    "k",
+			"AGENTS_OPERATOR_SPEECH_STREAM_URL": given,
+		}))
+		if err != nil {
+			t.Fatalf("%s: %v", given, err)
+		}
+		if s := c.Speech; !s.StreamEnabled() || s.StreamURL != want.url || s.StreamKey() != want.key {
+			t.Errorf("%s: stream = %q, key %q, want %q, key %q", given, s.StreamURL, s.StreamKey(), want.url, want.key)
+		}
+	}
 	for name, bad := range map[string]map[string]string{
-		"a URL without a scheme":  {"AGENTS_OPERATOR_SPEECH_URL": "whisper:8000/v1"},
-		"a URL with credentials":  {"AGENTS_OPERATOR_SPEECH_URL": "https://user:key@stt.example.com/v1"},
-		"a URL with a query":      {"AGENTS_OPERATOR_SPEECH_URL": "https://stt.example.com/v1?key=abc"},
-		"another scheme":          {"AGENTS_OPERATOR_SPEECH_URL": "file:///etc/passwd"},
-		"a language that is none": {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_LANGUAGE": "german, please"},
-		"a timeout that is none":  {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "soon"},
-		"a timeout of nothing":    {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "0s"},
-		"a timeout in the past":   {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "-5s"},
+		"a stream without a scheme":  {"AGENTS_OPERATOR_SPEECH_STREAM_URL": "whisper:8000/stream"},
+		"a stream with credentials":  {"AGENTS_OPERATOR_SPEECH_STREAM_URL": "wss://user:key@stt.example.com/stream"},
+		"a stream with a query":      {"AGENTS_OPERATOR_SPEECH_STREAM_URL": "wss://stt.example.com/stream?key=abc"},
+		"a stream of another scheme": {"AGENTS_OPERATOR_SPEECH_STREAM_URL": "ftp://stt.example.com/stream"},
+		"a stream without a host":    {"AGENTS_OPERATOR_SPEECH_STREAM_URL": "ws:///stream"},
+		"a URL without a scheme":     {"AGENTS_OPERATOR_SPEECH_URL": "whisper:8000/v1"},
+		"a URL with credentials":     {"AGENTS_OPERATOR_SPEECH_URL": "https://user:key@stt.example.com/v1"},
+		"a URL with a query":         {"AGENTS_OPERATOR_SPEECH_URL": "https://stt.example.com/v1?key=abc"},
+		"another scheme":             {"AGENTS_OPERATOR_SPEECH_URL": "file:///etc/passwd"},
+		"a language that is none":    {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_LANGUAGE": "german, please"},
+		"a timeout that is none":     {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "soon"},
+		"a timeout of nothing":       {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "0s"},
+		"a timeout in the past":      {"AGENTS_OPERATOR_SPEECH_URL": "http://whisper:8000/v1", "AGENTS_OPERATOR_SPEECH_TIMEOUT": "-5s"},
 	} {
 		if _, err := load(with(bad)); err == nil || !strings.Contains(err.Error(), "SPEECH_") {
 			t.Errorf("%s: err = %v", name, err)
