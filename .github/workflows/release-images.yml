@@ -50,7 +50,7 @@ jobs:
       runner: ${{ steps.c.outputs.runner }}
       prev: ${{ steps.c.outputs.prev }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-go@v7
@@ -104,8 +104,8 @@ jobs:
     env:
       FILE: docker/${{ matrix.name == 'agents-operator' && 'hub' || 'runner' }}.Dockerfile
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
       # The Dockerfiles' Go module and build caches (RUN --mount=type=cache)
       # live in the builder only; carry them from run to run so go build is
       # incremental instead of compiling everything every release.
@@ -132,7 +132,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}
       - id: build
@@ -200,14 +200,14 @@ jobs:
           path: /tmp/digests
           pattern: digests-*-${{ matrix.name }}
           merge-multiple: true
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
           tags: |
@@ -250,7 +250,7 @@ jobs:
     needs: merge
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: release notes
         run: |
           {
