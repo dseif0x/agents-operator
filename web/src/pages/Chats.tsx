@@ -13,6 +13,7 @@ import { TurnSteps } from "../shell/AgentChat";
 import { previewKind, TextPreview, VideoFile } from "../attachments";
 import { followMediaLoads } from "../followMedia";
 import { insertText, placeCaret, SpeechButton, SpeechStatus, useSpeech } from "../speech";
+import { confirmDialog } from "../dialog";
 
 // Chats: groups of the owner's agent sessions, like a group chat. The list
 // is on the left (the whole screen on a phone until a chat is open), the
@@ -938,7 +939,10 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
             </button>
             <button
               class="btn small danger"
-              onClick={() => confirm(`Remove ${m.name} from ${chat.name}?`) && run(() => api.removeChatMember(chat.id, m.session_id))}
+              onClick={async () => {
+                if (!(await confirmDialog({ title: `Remove ${m.name} from ${chat.name}?`, confirmLabel: "Remove", danger: true }))) return;
+                run(() => api.removeChatMember(chat.id, m.session_id));
+              }}
             >
               Remove
             </button>
@@ -998,7 +1002,7 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
         <button
           class="btn small danger"
           onClick={async () => {
-            if (!confirm(`Delete ${chat.name} with all its messages and images?`)) return;
+            if (!(await confirmDialog({ title: `Delete ${chat.name}?`, message: "All its messages and images are deleted with it.", confirmLabel: "Delete chat", danger: true }))) return;
             try {
               await api.deleteChat(chat.id);
               navigate("/chats", true);

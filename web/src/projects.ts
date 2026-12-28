@@ -2,6 +2,7 @@
 // one request, kept current by the event stream.
 import { useEffect, useState } from "preact/hooks";
 import { api, subscribeProjects, type Project } from "./api";
+import { errorDialog, promptDialog } from "./dialog";
 
 let projects: Project[] | null = null;
 const listeners = new Set<(p: Project[] | null) => void>();
@@ -88,14 +89,14 @@ export function addProject(p: Project) {
  * cancelled. Errors are shown and give null.
  */
 export async function newProjectPrompt(): Promise<Project | null> {
-  const name = prompt("Name of the new project:", "");
+  const name = await promptDialog({ title: "New project", label: "Name", confirmLabel: "Create project", required: true });
   if (!name?.trim()) return null;
   try {
     const p = await api.createProject(name.trim());
     addProject(p);
     return p;
   } catch (e) {
-    alert((e as Error).message);
+    await errorDialog(e, "Cannot create the project");
     return null;
   }
 }
