@@ -234,6 +234,9 @@ type Session struct {
 	// opens for offline sessions (a local model gateway) and what the
 	// session itself opens (Egress, its MCP servers). See docs/OFFLINE.md.
 	Offline bool
+	// NoDirect keeps the session out of direct messages between agents:
+	// it neither sends nor receives them.
+	NoDirect bool
 	// NoNotifications keeps the hub from sending push notifications about
 	// the session (a finished turn, a question or permission request, an
 	// error). What the UI shows, "Needs you" included, is not affected.

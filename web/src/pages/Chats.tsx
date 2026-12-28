@@ -177,6 +177,7 @@ export function Chats(props: { user: User; onLogout: () => void; chatId?: string
               <Link href={`/chats/${c.id}`} class={`chat-item ${c.id === props.chatId ? "active" : ""}`}>
                 <div class="chat-item-top">
                   <span class="chat-item-name">{c.name}</span>
+                  {c.direct && <span class="badge" title="Direct messages between two agents">direct</span>}
                   {c.muted && <span class="muted" title="Muted">🔕</span>}
                   {needsYou && <span class="badge attention">needs you</span>}
                   <span style="flex:1" />

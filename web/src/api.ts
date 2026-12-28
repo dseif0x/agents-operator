@@ -51,6 +51,8 @@ export interface Session {
   offline?: boolean;
   /** Whether the hub sends push notifications about the session (a finished turn, a question, an error). */
   notifications: boolean;
+  /** Whether the agent may message the owner's other sessions directly, and be messaged by them. */
+  direct_messages?: boolean;
   /** OpenCode only: billion-context compresses the context instead of OpenCode's compaction. */
   context_compression: boolean;
   /** Local network destinations the agent may reach: `192.168.1.10`, `192.168.1.0/24`, `192.168.1.10:8080`. */
@@ -456,6 +458,7 @@ export interface CreateSessionRequest {
   pick_git_accounts?: boolean;
   git_accounts?: string[];
   notifications?: boolean;
+  direct_messages?: boolean;
   offline?: boolean;
   context_compression?: boolean;
   interface?: "conversation" | "terminal";
@@ -732,6 +735,8 @@ export interface Chat {
   muted: boolean;
   /** Whether the hub sends push notifications about what agents write in the chat. */
   notifications: boolean;
+  /** A direct chat of two agents, made by the hub when one first messaged the other. */
+  direct?: boolean;
   members: ChatMember[];
   last_message?: ChatMessage;
   unread: number;

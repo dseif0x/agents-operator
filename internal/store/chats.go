@@ -22,6 +22,18 @@ type Chat struct {
 	// ProjectID is the owner's project the chat is listed in; empty for
 	// none. Set on Create, changed only by SetProject.
 	ProjectID string
+	// DirectKey marks a direct chat between two sessions, made by the hub
+	// when one messages the other: their ids, sorted and joined with ":"
+	// (DirectKey). Empty for a chat the owner made. Set on Create.
+	DirectKey string
+}
+
+// DirectKey is the DirectKey of the direct chat between two sessions.
+func DirectKey(a, b string) string {
+	if b < a {
+		a, b = b, a
+	}
+	return a + ":" + b
 }
 
 // ChatMember is a session in a chat.
@@ -93,6 +105,9 @@ const OwnerReader = "owner"
 type Chats interface {
 	Create(ctx context.Context, c *Chat) error
 	Get(ctx context.Context, id string) (*Chat, error)
+	// Direct returns an owner's direct chat with the given DirectKey
+	// (ErrNotFound when there is none yet).
+	Direct(ctx context.Context, ownerID, key string) (*Chat, error)
 	List(ctx context.Context, ownerID string) ([]*Chat, error)
 	// Update replaces name, description, muted and notifications.
 	Update(ctx context.Context, c *Chat) error

@@ -347,6 +347,7 @@ func (w *Workspace) writeAgentsFile(repos []store.Repo) error {
 			b.WriteString("- Your owner can put you in chats with other agent sessions.\n")
 		}
 		b.WriteString("- Chat messages for you arrive as prompts starting with `[agents-operator chat]`, saying whether they are addressed to you. Answer with the `chat_send` tool (MCP server `chat`); `chat_read`, `chat_info` and `chats_list` give context.\n")
+		b.WriteString("- You can write to another of your owner's sessions yourself: `agents_list` shows them with what each is for, `message_send` sends a direct message by `@handle` (to hand over work, ask, or report back). It opens a chat of the two of you that your owner can read. A stopped session answers only once your owner starts it; an offline one or one with direct messages off cannot be reached. After 20 messages back and forth without your owner, the exchange pauses until they write in that chat.\n")
 		b.WriteString("- A message addressed to you or to `@everyone` wants an answer. A message to everyone (no mentions) only needs one if you have something to add; otherwise carry on without posting.\n")
 		b.WriteString("- To hand work to another agent, mention its `@handle` (chat_info lists them). Keep messages short; share code through git branches, not pasted files.\n")
 	}

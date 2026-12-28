@@ -373,6 +373,17 @@ func TestChatUplinkEndToEnd(t *testing.T) {
 	if out := call(runner.OpChatsList, nil); !strings.Contains(string(out["result"]), "launch") {
 		t.Fatalf("chats_list = %s", out)
 	}
+	// Direct messages, with a file.
+	if out := call(runner.OpAgentsList, nil); !strings.Contains(string(out["result"]), ss[2].Handle) {
+		t.Fatalf("agents_list = %s", out)
+	}
+	out = call(runner.OpMessageSend, map[string]any{"to": "@" + ss[2].Handle, "text": "Please test fix/login.", "files": []string{patch}})
+	if out["error"] != nil || !strings.Contains(string(out["result"]), `"queued":false`) {
+		t.Fatalf("message_send = %s", out)
+	}
+	if ds := queuedFor(t, svc, ss[2]); len(ds) == 0 || !ds[len(ds)-1].Direct || len(ds[len(ds)-1].Attachments) != 1 {
+		t.Fatalf("direct delivery = %+v", ds)
+	}
 	ul.CloseAll()
 }
 

@@ -126,6 +126,9 @@ type ChatView struct {
 	Notifications bool `json:"notifications"`
 	// ProjectID is the project the chat is listed in; null for none.
 	ProjectID *string `json:"project_id"`
+	// Direct: a direct chat between two agents, made by the hub when one
+	// first messaged the other (message_send).
+	Direct bool `json:"direct"`
 }
 
 // MemberView is a session in a chat.
@@ -329,6 +332,9 @@ func (s *Service) AddChatMember(ctx context.Context, owner *store.User, chatID, 
 	if err != nil {
 		return nil, err
 	}
+	if c.DirectKey != "" {
+		return nil, &ValidationError{"a direct chat is between its two agents; make a chat to bring others in"}
+	}
 	if _, err := s.Get(ctx, owner.ID, sessionID); err != nil {
 		return nil, err
 	}
@@ -347,6 +353,9 @@ func (s *Service) RemoveChatMember(ctx context.Context, owner *store.User, chatI
 	c, err := s.ownChat(ctx, owner, chatID)
 	if err != nil {
 		return nil, err
+	}
+	if c.DirectKey != "" {
+		return nil, &ValidationError{"a direct chat is between its two agents; make a chat to bring others in"}
 	}
 	if err := s.Store.Chats().RemoveMember(ctx, chatID, sessionID); err != nil {
 		return nil, err
@@ -404,7 +413,7 @@ func (s *Service) GetChat(ctx context.Context, owner *store.User, id string) (*C
 }
 
 func (s *Service) chatView(ctx context.Context, owner *store.User, c *store.Chat) (*ChatView, error) {
-	v := &ChatView{ID: c.ID, Name: c.Name, Description: c.Description, Muted: c.Muted, Notifications: !c.NoNotifications, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+	v := &ChatView{ID: c.ID, Name: c.Name, Description: c.Description, Muted: c.Muted, Notifications: !c.NoNotifications, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Direct: c.DirectKey != "",
 		Members: []MemberView{}, membersBy: map[string]int{}}
 	if c.ProjectID != "" {
 		project := c.ProjectID
@@ -885,6 +894,9 @@ func (s *Service) AgentPost(ctx context.Context, sess *store.Session, ref, text 
 	if err != nil {
 		return nil, err
 	}
+	if err := s.directGate(ctx, c, sess); err != nil {
+		return nil, err
+	}
 	return s.post(ctx, s.owner(ctx, sess), c, sess, text, replyTo, images, turn)
 }
 
@@ -914,6 +926,8 @@ type Delivery struct {
 	// to the session (others talking among themselves), for "read them if
 	// you need context".
 	Earlier int `json:"earlier"`
+	// Direct: the message came in a direct chat (message_send).
+	Direct bool `json:"direct,omitempty"`
 }
 
 // QueuedDeliveries lists what a session still has to receive.
@@ -955,7 +969,11 @@ func (s *Service) QueuedDeliveries(ctx context.Context, sess *store.Session) ([]
 			n = max(0, unread-queuedIn[m.ChatID])
 			earlier[m.ChatID] = n
 		}
-		out = append(out, Delivery{MessageView: mvs[0], ChatName: v.Name, Address: Address(m, sess.ID, sess.Handle), Earlier: n})
+		d := Delivery{MessageView: mvs[0], ChatName: v.Name, Address: Address(m, sess.ID, sess.Handle), Earlier: n, Direct: v.Direct}
+		if v.Direct && m.AuthorSession != "" {
+			d.Address = AddressDirect // one agent to the other: it is for you
+		}
+		out = append(out, d)
 	}
 	return out, nil
 }
