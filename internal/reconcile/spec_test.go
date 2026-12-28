@@ -641,3 +641,40 @@ func TestBuildSecretMCPServersAndSkills(t *testing.T) {
 		}
 	}
 }
+
+func TestTopologySpread(t *testing.T) {
+	spread, err := ParseTopologySpread([]byte(`[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway","nodeTaintsPolicy":"Honor"},
+		{"maxSkew":2,"topologyKey":"zone","whenUnsatisfiable":"DoNotSchedule","labelSelector":{"matchLabels":{"a":"b"}}}]`))
+	if err != nil || len(spread) != 2 {
+		t.Fatalf("parse: %+v, %v", spread, err)
+	}
+	cfg := testCfg()
+	cfg.TopologySpread = spread
+	got := BuildPod(testSession(), cfg).Spec.TopologySpreadConstraints
+	if len(got) != 2 || got[0].LabelSelector.MatchLabels[k8s.LabelComponent] != "session" || got[1].LabelSelector.MatchLabels["a"] != "b" {
+		t.Fatalf("pod constraints = %+v", got)
+	}
+	// The pod carries the labels the default selector counts.
+	for k, v := range got[0].LabelSelector.MatchLabels {
+		if Labels(testSession())[k] != v {
+			t.Fatalf("session pods lack %s=%s", k, v)
+		}
+	}
+	if spread[0].LabelSelector != nil {
+		t.Fatal("BuildPod changed the configured constraint")
+	}
+	if len(BuildPod(testSession(), testCfg()).Spec.TopologySpreadConstraints) != 0 {
+		t.Fatal("constraints without configuration")
+	}
+	for _, bad := range []string{`[{"topologyKey":"x","whenUnsatisfiable":"ScheduleAnyway"}]`, `[{"maxSkew":1,"whenUnsatisfiable":"ScheduleAnyway"}]`,
+		`[{"maxSkew":1,"topologyKey":"x","whenUnsatisfiable":"Maybe"}]`, `[{"maxSkew":1,"topologyKey":"x","whenUnsatisfiable":"ScheduleAnyway","typo":1}]`, `{`} {
+		if _, err := ParseTopologySpread([]byte(bad)); err == nil {
+			t.Errorf("%s passed", bad)
+		}
+	}
+	for _, none := range []string{"", "null", "[]"} {
+		if s, err := ParseTopologySpread([]byte(none)); err != nil || len(s) != 0 {
+			t.Errorf("%q: %v, %v", none, s, err)
+		}
+	}
+}

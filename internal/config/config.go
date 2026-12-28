@@ -123,7 +123,11 @@ type Config struct {
 	MaxResources       Resources
 	RunnerNodeSelector map[string]string
 	RunnerTolerations  []Toleration
-	RunnerRuntimeClass string
+	// RunnerTopologySpread is the topologySpreadConstraints of every
+	// session pod, as Kubernetes writes them (JSON list). A constraint
+	// without labelSelector counts the session pods.
+	RunnerTopologySpread json.RawMessage
+	RunnerRuntimeClass   string
 	// RunnerGPUPriorityClass: priorityClassName for session pods with a GPU.
 	RunnerGPUPriorityClass string
 	// RunnerServiceAccount is the read-only ServiceAccount sessions may opt
@@ -491,6 +495,7 @@ func load(get lookup) (*Config, error) {
 	jsonInto("MAX_RESOURCES", &c.MaxResources)
 	jsonInto("RUNNER_NODE_SELECTOR", &c.RunnerNodeSelector)
 	jsonInto("RUNNER_TOLERATIONS", &c.RunnerTolerations)
+	jsonInto("RUNNER_TOPOLOGY_SPREAD", &c.RunnerTopologySpread)
 	jsonInto("RUNNER_EXTRA_ENV", &c.RunnerExtraEnv)
 	jsonInto("RUNNER_EGRESS_ALLOWED", &c.RunnerEgressAllowed)
 	jsonInto("RUNNER_EGRESS_DENIED", &c.RunnerEgressDenied)

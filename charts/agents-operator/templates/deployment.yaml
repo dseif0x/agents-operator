@@ -86,6 +86,8 @@ spec:
               value: {{ .Values.runner.nodeSelector | toJson | quote }}
             - name: AGENTS_OPERATOR_RUNNER_TOLERATIONS
               value: {{ .Values.runner.tolerations | toJson | quote }}
+            - name: AGENTS_OPERATOR_RUNNER_TOPOLOGY_SPREAD
+              value: {{ .Values.runner.topologySpreadConstraints | toJson | quote }}
             - name: AGENTS_OPERATOR_RUNNER_RUNTIME_CLASS
               value: {{ .Values.runner.runtimeClassName | quote }}
             - name: AGENTS_OPERATOR_RUNNER_GPU_PRIORITY_CLASS
