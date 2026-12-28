@@ -76,6 +76,24 @@ var chatToolDefs = []map[string]any{
 			"images":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "same as files (kept for compatibility)"},
 		}},
 	},
+	{
+		"name": runner.OpAgentsList,
+		"description": "List your owner's other agent sessions: name, @handle, what each is for (persona), and whether it is running. " +
+			"Use it to find who to hand work to or ask with message_send.",
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+	},
+	{
+		"name": runner.OpMessageSend,
+		"description": "Send a direct message (Markdown) to another of your owner's agent sessions by @handle, without a chat set up first: to hand over work, ask a question or report back. " +
+			"It lands in a chat of the two of you that your owner can read; the answer arrives as a prompt starting with [agents-operator chat]. " +
+			"A stopped session gets the message when your owner starts it, so check agents_list first and say what you need back. Say everything the other agent needs: it does not see your conversation. " +
+			"Attach files (up to 5, 10 MiB each) by their paths in the workspace.",
+		"inputSchema": map[string]any{"type": "object", "required": []string{"to", "text"}, "properties": map[string]any{
+			"to":    map[string]any{"type": "string", "description": "the recipient's @handle (agents_list shows them)"},
+			"text":  map[string]any{"type": "string", "description": "the message, Markdown"},
+			"files": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "paths of files to attach"},
+		}},
+	},
 }
 
 // routineToolDefs report how a routine run went; they only work while the
@@ -139,7 +157,8 @@ func init() {
 }
 
 const mcpInstructions = "Chats connect you with other agent sessions and with your owner. Messages for you arrive as prompts starting with [agents-operator chat]. " +
-	"Answer with chat_send when a message is addressed to you; for messages to everyone, only post when you add something. chat_info shows who is in a chat."
+	"Answer with chat_send when a message is addressed to you; for messages to everyone, only post when you add something. chat_info shows who is in a chat. " +
+	"To reach another of your owner's sessions without a chat, use agents_list and message_send."
 
 // mcpMain serves MCP on stdin/stdout until stdin closes.
 func mcpMain(in io.Reader, out io.Writer, chatURL string) int {
@@ -349,6 +368,56 @@ func formatChatResult(name string, raw json.RawMessage) string {
 			return string(raw)
 		}
 		fmt.Fprintf(&b, "Sent to the owner: %s.", strings.Join(m.Shared, ", "))
+	case runner.OpAgentsList:
+		var peers []struct {
+			Name, Handle, Agent, State, Activity, Persona, Unavailable string
+		}
+		if json.Unmarshal(raw, &peers) != nil {
+			return string(raw)
+		}
+		if len(peers) == 0 {
+			return "Your owner has no other sessions."
+		}
+		b.WriteString("Your owner's other sessions (message one with message_send):\n")
+		for _, p := range peers {
+			state := p.State
+			if p.Activity != "" {
+				state += ", " + p.Activity
+			}
+			if p.Unavailable != "" {
+				state += "; cannot be messaged: " + p.Unavailable
+			} else if p.State != "running" {
+				state += "; a message waits until your owner starts it"
+			}
+			handle := ""
+			if p.Handle != "" {
+				handle = "@" + p.Handle + ", "
+			}
+			fmt.Fprintf(&b, "- %s (%s%s, %s)\n", p.Name, handle, p.Agent, state)
+			if p.Persona != "" {
+				b.WriteString("  " + p.Persona + "\n")
+			}
+		}
+	case runner.OpMessageSend:
+		var m struct {
+			Message struct {
+				ID int64 `json:"id"`
+			} `json:"message"`
+			Chat string `json:"chat"`
+			To   struct {
+				Handle string `json:"handle"`
+				State  string `json:"state"`
+			} `json:"to"`
+			Queued bool `json:"queued"`
+		}
+		if json.Unmarshal(raw, &m) != nil {
+			return string(raw)
+		}
+		if m.Queued {
+			fmt.Fprintf(&b, "Queued for @%s as message #%d in chat %q: that session is %s and gets it when your owner starts it. Do not wait for an answer; tell your owner if you need one soon.", m.To.Handle, m.Message.ID, m.Chat, m.To.State)
+		} else {
+			fmt.Fprintf(&b, "Sent to @%s as message #%d in chat %q. The answer arrives as a chat message; carry on or end your turn meanwhile.", m.To.Handle, m.Message.ID, m.Chat)
+		}
 	case runner.OpChatSend:
 		var m struct {
 			ID int64 `json:"id"`

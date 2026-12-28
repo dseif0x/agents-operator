@@ -48,6 +48,13 @@ func TestChatStopHook(t *testing.T) {
 	if chat.hasQueue() {
 		t.Fatal("message left queued")
 	}
+	chat.enqueue([]runner.ChatDelivery{{ChatMessage: runner.ChatMessage{ID: 6, Author: runner.ChatAuthor{Kind: "session", Name: "review", Handle: "eager_turing"}, Text: "LGTM"}, ChatName: "@a ↔ @b", Address: "direct", Direct: true}})
+	resp = post("Stop")
+	out = nil
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if !strings.Contains(out["reason"], "from review (@eager_turing) · a direct message to you") || !strings.Contains(out["reason"], "not from your owner") {
+		t.Fatalf("stop with a direct message: %v", out)
+	}
 	if resp := post("Stop"); resp.StatusCode != http.StatusNoContent {
 		t.Fatal("blocked again without new messages")
 	}

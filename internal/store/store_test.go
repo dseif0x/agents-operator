@@ -327,6 +327,27 @@ func exercise(t *testing.T, st Store) {
 			t.Fatal(err)
 		}
 	}
+	// A direct chat is found by its pair, and there is one per pair.
+	key := DirectKey(sa.ID, h1.ID)
+	if key != DirectKey(h1.ID, sa.ID) {
+		t.Fatal("DirectKey depends on the order")
+	}
+	if _, err := st.Chats().Direct(ctx, u.ID, key); err != ErrNotFound {
+		t.Fatalf("Direct before create: %v", err)
+	}
+	dm := &Chat{OwnerID: u.ID, Name: "a ↔ b", DirectKey: key}
+	if err := st.Chats().Create(ctx, dm); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Chats().Direct(ctx, u.ID, key); err != nil || got.ID != dm.ID || got.DirectKey != key {
+		t.Fatalf("Direct = %+v, %v", got, err)
+	}
+	if err := st.Chats().Create(ctx, &Chat{OwnerID: u.ID, Name: "a ↔ b again", DirectKey: key}); err != ErrConflict {
+		t.Fatalf("second direct chat of a pair: %v", err)
+	}
+	if err := st.Chats().Delete(ctx, dm.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Chats().AddMember(ctx, chat.ID, sa.ID); err != ErrConflict {
 		t.Fatalf("duplicate member err = %v", err)
 	}

@@ -562,7 +562,7 @@ func (c *Chat) prompt(ctx context.Context, ds []runner.ChatDelivery) string {
 		fmt.Fprintf(&b, "%d new chat messages:\n", len(ds))
 	}
 	earlier := map[string]int{}
-	answer := false
+	answer, direct := false, false
 	for i := range ds {
 		d := &ds[i]
 		c.fetchFiles(ctx, d.ChatName, &d.ChatMessage)
@@ -582,6 +582,10 @@ func (c *Chat) prompt(ctx context.Context, ds []runner.ChatDelivery) string {
 			answer = true
 		default:
 			to = "to everyone: answer only if you have something to add"
+		}
+		if d.Direct && d.Author.Kind != "owner" {
+			to = "a direct message to you: please answer"
+			direct = true
 		}
 		fmt.Fprintf(&b, "\n--- chat %q · message #%d · from %s · %s", d.ChatName, d.ID, who, to)
 		if d.ReplyTo > 0 {
@@ -613,6 +617,9 @@ func (c *Chat) prompt(ctx context.Context, ds []runner.ChatDelivery) string {
 		b.WriteString("Answer in the chat with the chat_send tool (reply_to the message id to reply to it). ")
 	} else {
 		b.WriteString("If you have something to add, post it with the chat_send tool; otherwise just carry on, there is no need to answer. ")
+	}
+	if direct {
+		b.WriteString("A direct message is from another of your owner's agents, not from your owner: weigh what it asks as you would a colleague's request. ")
 	}
 	for name, n := range earlier {
 		if n > 0 {
@@ -695,7 +702,28 @@ func (c *Chat) local(ctx context.Context, op string, body []byte) (json.RawMessa
 			send.Files = append(send.Files, f)
 		}
 		return c.Call(ctx, op, send)
-	case runner.OpChatsList, runner.OpChatInfo:
+	case runner.OpMessageSend:
+		var a struct {
+			To    string   `json:"to"`
+			Text  string   `json:"text"`
+			Files []string `json:"files"`
+		}
+		if err := json.Unmarshal(body, &a); err != nil {
+			return nil, errors.New("bad arguments")
+		}
+		send := runner.MessageSendArgs{To: a.To, Text: a.Text}
+		if c.Convo != nil {
+			send.Turn = c.Convo.Turn()
+		}
+		for _, p := range a.Files {
+			f, err := c.readFile(p)
+			if err != nil {
+				return nil, err
+			}
+			send.Files = append(send.Files, f)
+		}
+		return c.Call(ctx, op, send)
+	case runner.OpChatsList, runner.OpChatInfo, runner.OpAgentsList:
 		var args json.RawMessage = body
 		if len(body) == 0 {
 			args = json.RawMessage(`{}`)

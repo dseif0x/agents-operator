@@ -118,6 +118,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
   const [pickGitAccounts, setPickGitAccounts] = useState(false);
   const [gitAccounts, setGitAccounts] = useState<string[]>([]);
   const [notifications, setNotifications] = useState(true);
+  const [directMessages, setDirectMessages] = useState(true);
   const [contextCompression, setContextCompression] = useState(false);
   const [egress, setEgress] = useState("");
   // Persona and agent definition are no longer in the form; an edit sends
@@ -200,6 +201,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
         setPickGitAccounts(s.pick_git_accounts ?? false);
         setGitAccounts(s.git_accounts || []);
         setNotifications(s.notifications ?? true);
+        setDirectMessages(s.direct_messages ?? true);
         setContextCompression(s.context_compression ?? false);
         setEgress((s.egress || []).join("\n"));
         setPersona(s.persona || "");
@@ -249,7 +251,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
       return;
     }
     setBusy(true);
-    const req: CreateSessionRequest = { name, agent, repos: parsed.repos, autonomous, git_credentials: gitCredentials, notifications, k8s_access: k8sAccess };
+    const req: CreateSessionRequest = { name, agent, repos: parsed.repos, autonomous, git_credentials: gitCredentials, notifications, direct_messages: directMessages, k8s_access: k8sAccess };
     req.pick_git_accounts = pickGitAccounts;
     req.git_accounts = pickGitAccounts ? gitAccounts : [];
     if (defaults?.offline || offline) req.offline = offline;
@@ -628,6 +630,14 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
             <label for="notify" style="margin:0;color:inherit">
               Push notifications on: your devices are told when this agent finishes a turn, asks a question or for a permission, or
               fails. Untick to stop them; the agent still shows under Needs you. Takes effect when saved, without a restart
+            </label>
+          </div>
+          <div class="checkbox">
+            <input id="direct" type="checkbox" checked={directMessages} onChange={(e) => setDirectMessages((e.target as HTMLInputElement).checked)} />
+            <label for="direct" style="margin:0;color:inherit">
+              Direct messages on: this agent can write to your other agents on its own (to hand over work or ask something) and they
+              to it. Each pair talks in a chat you can read under Chats; a stopped agent gets its messages when you start it. Untick to
+              keep this agent to itself and to the chats you put it in
             </label>
           </div>
         </details>

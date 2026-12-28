@@ -161,6 +161,11 @@ type CreateRequest struct {
 	// on an edit, absent keeps the current value, and a change holds right
 	// away, without a restart.
 	Notifications *bool `json:"notifications"`
+	// DirectMessages false keeps the session out of direct messages
+	// between agents (agents_list, message_send): it neither sends nor
+	// receives them. Default true; on an edit, absent keeps the current
+	// value, and a change holds right away.
+	DirectMessages *bool `json:"direct_messages"`
 	// Interface is "conversation" (the agent CLI is driven through its
 	// protocol and shown as a chat) or "terminal". Default: conversation
 	// for Claude Code, Codex and OpenCode; on an edit, absent keeps it.
@@ -638,6 +643,7 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 	}
 	noGit := req.GitCredentials != nil && !*req.GitCredentials
 	noNotifications := req.Notifications != nil && !*req.Notifications
+	noDirect := req.DirectMessages != nil && !*req.DirectMessages
 	compression := req.ContextCompression != nil && *req.ContextCompression
 	iface := store.InterfaceTerminal
 	if runner.HasConversation(req.Agent) {
@@ -652,7 +658,7 @@ func (s *Service) Create(ctx context.Context, owner *store.User, req CreateReque
 		OwnerID: owner.ID, Name: req.Name, Agent: req.Agent, Repos: repos,
 		ImageTag: req.ImageTag, PVCSize: req.PVCSize, StorageClass: req.StorageClass, RuntimeClass: req.RuntimeClass, Resources: req.Resources,
 		NodeSelector: req.NodeSelector, Tolerations: req.Tolerations, Env: req.Env, Autonomous: autonomous,
-		NoGitCredentials: noGit, PickGitAccounts: pickGit, GitAccounts: gitAccounts, NoNotifications: noNotifications, Egress: req.Egress, Persona: req.Persona, AgentDefinition: req.AgentDefinition, K8sAccess: req.K8sAccess, K8sNamespaces: req.K8sNamespaces,
+		NoGitCredentials: noGit, PickGitAccounts: pickGit, GitAccounts: gitAccounts, NoNotifications: noNotifications, NoDirect: noDirect, Egress: req.Egress, Persona: req.Persona, AgentDefinition: req.AgentDefinition, K8sAccess: req.K8sAccess, K8sNamespaces: req.K8sNamespaces,
 		AIAccount: aiAccount, ContextCompression: compression, Interface: iface, State: store.StateCreating,
 		MCPServers: mcpServers, Skills: skills, OriginID: req.origin, ProjectID: projectID, Offline: offline,
 	}
@@ -728,6 +734,9 @@ func (s *Service) Update(ctx context.Context, owner *store.User, id string, req 
 	}
 	if req.Notifications != nil {
 		next.NoNotifications = !*req.Notifications
+	}
+	if req.DirectMessages != nil {
+		next.NoDirect = !*req.DirectMessages
 	}
 	if req.ContextCompression != nil {
 		next.ContextCompression = *req.ContextCompression
@@ -1421,6 +1430,9 @@ type View struct {
 	// Notifications: whether the hub sends push notifications about the
 	// session.
 	Notifications bool `json:"notifications"`
+	// DirectMessages: whether the session takes part in direct messages
+	// between agents.
+	DirectMessages bool `json:"direct_messages"`
 	// Conversation is the hub's summary of a conversation session: model,
 	// context use, the running turn, queued messages.
 	Conversation json.RawMessage `json:"conversation,omitempty"`
@@ -1473,7 +1485,7 @@ func (s *Service) View(sess *store.Session) View {
 		ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Repos: sess.Repos,
 		ImageTag: sess.ImageTag, PVCSize: sess.PVCSize, StorageClass: sess.StorageClass, RuntimeClass: sess.RuntimeClass, Resources: sess.Resources,
 		NodeSelector: sess.NodeSelector, Tolerations: sess.Tolerations, Env: sess.Env, Autonomous: sess.Autonomous,
-		GitCredentials: !sess.NoGitCredentials, PickGitAccounts: sess.PickGitAccounts, GitAccounts: nonNil(sess.GitAccounts), Notifications: !sess.NoNotifications, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Offline: sess.Offline, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
+		GitCredentials: !sess.NoGitCredentials, PickGitAccounts: sess.PickGitAccounts, GitAccounts: nonNil(sess.GitAccounts), Notifications: !sess.NoNotifications, DirectMessages: !sess.NoDirect, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Offline: sess.Offline, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
 		AIAccount: sess.AIAccount, MCPServers: nonNil(sess.MCPServers), Skills: nonNil(sess.Skills), Interface: cmp.Or(sess.Interface, store.InterfaceTerminal), Conversation: sess.Conversation, State: sess.State, StateReason: sess.StateReason, CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
 		LastAttachedAt: sess.LastAttachedAt, LastOutputAt: sess.LastOutputAt, PodName: reconcile.ObjectName(sess.ID),
 	}

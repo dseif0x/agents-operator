@@ -80,7 +80,7 @@ func (u *Uplinks) Notify(sessionID string) {
 func (u *Uplinks) Ensure(ctx context.Context, running []*store.Session) {
 	want := map[string]*store.Session{}
 	for _, s := range running {
-		if s.State == store.StateRunning && (s.Interface == store.InterfaceConversation || u.Svc.InChats(ctx, s.ID)) {
+		if s.State == store.StateRunning && (s.Interface == store.InterfaceConversation || directOff(s) == "" || u.Svc.InChats(ctx, s.ID)) {
 			want[s.ID] = s
 		}
 	}
@@ -341,6 +341,18 @@ func (u *Uplinks) do(ctx context.Context, sessionID string, f runner.UplinkFrame
 			images = append(images, ChatFile{Name: img.Name, Data: img.Data})
 		}
 		return u.Svc.AgentPost(ctx, sess, a.Chat, a.Text, a.ReplyTo, images, a.Turn)
+	case runner.OpAgentsList:
+		return u.Svc.AgentPeers(ctx, sess)
+	case runner.OpMessageSend:
+		var a runner.MessageSendArgs
+		if err := json.Unmarshal(f.Args, &a); err != nil {
+			return nil, &ValidationError{"bad arguments"}
+		}
+		files := make([]ChatFile, 0, len(a.Files))
+		for _, f := range a.Files {
+			files = append(files, ChatFile{Name: f.Name, Data: f.Data})
+		}
+		return u.Svc.AgentDirect(ctx, sess, a.To, a.Text, files, a.Turn)
 	case runner.OpAttachment:
 		var a struct {
 			ID string `json:"id"`

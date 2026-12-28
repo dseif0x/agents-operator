@@ -18,12 +18,16 @@ const UplinkPath = "/uplink"
 
 // Uplink ops (runner -> hub).
 const (
-	OpChatsList  = "chats_list"
-	OpChatInfo   = "chat_info"
-	OpChatRead   = "chat_read"
-	OpChatSend   = "chat_send"
-	OpAttachment = "attachment" // {"id":"<attachment id>"} -> UplinkFile
-	OpDelivered  = "delivered"  // {"ids":[1,2]}
+	OpChatsList = "chats_list"
+	OpChatInfo  = "chat_info"
+	OpChatRead  = "chat_read"
+	OpChatSend  = "chat_send"
+	// Direct messages: one agent to another session of its owner, without
+	// a chat set up first.
+	OpAgentsList  = "agents_list"  // -> the owner's other sessions
+	OpMessageSend = "message_send" // MessageSendArgs
+	OpAttachment  = "attachment"   // {"id":"<attachment id>"} -> UplinkFile
+	OpDelivered   = "delivered"    // {"ids":[1,2]}
 
 	// Conversation sessions (docs/design/conversations.md).
 	OpEvents     = "events"      // {"events":[...]}: what the agent did
@@ -172,6 +176,8 @@ type ChatDelivery struct {
 	Address string `json:"address"`
 	// Earlier is how many unread messages of the chat were not delivered.
 	Earlier int `json:"earlier"`
+	// Direct: the message came in a direct chat of two agents.
+	Direct bool `json:"direct,omitempty"`
 }
 
 // UplinkFile is an image's bytes (base64 in JSON).
@@ -192,6 +198,15 @@ type ChatSendArgs struct {
 	// Turn is the conversation turn the agent posts from (conversation
 	// sessions), so the chat can show the work behind the message.
 	Turn string `json:"turn,omitempty"`
+}
+
+// MessageSendArgs are the arguments of OpMessageSend.
+type MessageSendArgs struct {
+	// To is the recipient's @handle (or session name).
+	To    string       `json:"to"`
+	Text  string       `json:"text"`
+	Files []UplinkFile `json:"files,omitempty"`
+	Turn  string       `json:"turn,omitempty"`
 }
 
 // ChatRefArgs name a chat (OpChatInfo) and, for OpChatRead, a window.

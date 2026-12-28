@@ -57,6 +57,13 @@ func (r memChats) Create(_ context.Context, c *Chat) error {
 	if !r.m.ownProject(c.OwnerID, c.ProjectID) {
 		return ErrNotFound
 	}
+	if c.DirectKey != "" {
+		for _, o := range r.d.chats {
+			if o.OwnerID == c.OwnerID && o.DirectKey == c.DirectKey {
+				return ErrConflict
+			}
+		}
+	}
 	if c.ID == "" {
 		c.ID = NewID()
 	}
@@ -64,6 +71,18 @@ func (r memChats) Create(_ context.Context, c *Chat) error {
 	cc := *c
 	r.d.chats[c.ID] = &cc
 	return nil
+}
+
+func (r memChats) Direct(_ context.Context, ownerID, key string) (*Chat, error) {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	for _, c := range r.d.chats {
+		if key != "" && c.OwnerID == ownerID && c.DirectKey == key {
+			cc := *c
+			return &cc, nil
+		}
+	}
+	return nil, ErrNotFound
 }
 
 func (r memChats) Get(_ context.Context, id string) (*Chat, error) {

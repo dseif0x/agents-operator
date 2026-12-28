@@ -103,7 +103,7 @@ func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Se
 		return CreateRequest{}, err
 	}
 	pvcSize, storageClass := s.volumeOf(ctx, src)
-	gitCredentials, notifications := !src.NoGitCredentials, !src.NoNotifications
+	gitCredentials, notifications, direct := !src.NoGitCredentials, !src.NoNotifications, !src.NoDirect
 	iface := cmp.Or(src.Interface, store.InterfaceTerminal)
 	return CreateRequest{
 		Agent:              src.Agent,
@@ -122,6 +122,7 @@ func (s *Service) requestFrom(ctx context.Context, ownerID string, src *store.Se
 		GitAccounts:        &gitAccounts,
 		ContextCompression: &src.ContextCompression,
 		Notifications:      &notifications,
+		DirectMessages:     &direct,
 		Interface:          &iface,
 		Egress:             slices.Clone(src.Egress),
 		Offline:            &src.Offline,
