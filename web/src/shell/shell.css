@@ -1188,9 +1188,15 @@
   color: var(--sh-on-strong);
 }
 
-.cv-round.send:disabled {
+.cv-round:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* a disabled one does not light up under the pointer (Send keeps its fill) */
+.cv-round:disabled:not(.send) {
+  background: transparent;
+  color: var(--sh-muted);
 }
 
 .cv-attached {
@@ -1768,6 +1774,12 @@
   font: inherit;
   font-size: 13.5px;
   outline: none;
+}
+
+.sh .rt-chips select:focus-visible,
+.sh .rt-chips input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .sh .rt-chips input[type="number"] {
