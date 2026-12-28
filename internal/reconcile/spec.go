@@ -4,6 +4,7 @@
 package reconcile
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -38,7 +39,10 @@ type Config struct {
 	MaxResources config.Resources
 	NodeSelector map[string]string
 	Tolerations  []config.Toleration
-	RuntimeClass string
+	// TopologySpread is set on every session pod; a constraint without a
+	// labelSelector counts the session pods (all owners' sessions).
+	TopologySpread []corev1.TopologySpreadConstraint
+	RuntimeClass   string
 	// GPUPriorityClass is the priorityClassName of session pods that get a
 	// GPU (an extended resource named */gpu): with one GPU and no
 	// time-slicing it decides which GPU workload may push out another.
@@ -137,6 +141,32 @@ func UserSecretName(userID string) string { return "agents-operator-user-" + use
 // SessionIDFromName is the inverse of ObjectName.
 func SessionIDFromName(name string) (string, bool) {
 	return strings.CutPrefix(name, "agents-operator-")
+}
+
+// ParseTopologySpread reads topologySpreadConstraints as Kubernetes writes
+// them (a JSON list; empty or null for none) and checks what the API server
+// would refuse, so a typo fails the hub's start and not every session's.
+func ParseTopologySpread(raw []byte) ([]corev1.TopologySpreadConstraint, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, nil
+	}
+	var out []corev1.TopologySpreadConstraint
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	for i, c := range out {
+		switch {
+		case c.MaxSkew < 1:
+			return nil, fmt.Errorf("constraint %d: maxSkew must be at least 1", i)
+		case c.TopologyKey == "":
+			return nil, fmt.Errorf("constraint %d: topologyKey is required", i)
+		case c.WhenUnsatisfiable != corev1.DoNotSchedule && c.WhenUnsatisfiable != corev1.ScheduleAnyway:
+			return nil, fmt.Errorf("constraint %d: whenUnsatisfiable must be DoNotSchedule or ScheduleAnyway", i)
+		}
+	}
+	return out, nil
 }
 
 // Labels returns the labels every per-session object carries.
@@ -374,6 +404,16 @@ func BuildPod(s *store.Session, cfg Config) *corev1.Pod {
 			Effect: corev1.TaintEffect(t.Effect), TolerationSeconds: t.TolerationSeconds,
 		})
 	}
+	var spread []corev1.TopologySpreadConstraint
+	for _, c := range cfg.TopologySpread {
+		c = *c.DeepCopy()
+		if c.LabelSelector == nil {
+			c.LabelSelector = &metav1.LabelSelector{MatchLabels: map[string]string{
+				k8s.LabelManagedBy: k8s.ManagedBy, k8s.LabelComponent: "session",
+			}}
+		}
+		spread = append(spread, c)
+	}
 
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -388,6 +428,7 @@ func BuildPod(s *store.Session, cfg Config) *corev1.Pod {
 			TerminationGracePeriodSeconds: ptr.To[int64](30),
 			NodeSelector:                  nodeSelector,
 			Tolerations:                   tolerations,
+			TopologySpreadConstraints:     spread,
 			SecurityContext: &corev1.PodSecurityContext{
 				RunAsNonRoot:   ptr.To(true),
 				RunAsUser:      ptr.To(RunnerUID),

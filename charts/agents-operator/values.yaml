@@ -46,6 +46,8 @@ runner:
   nodeSelector: {}
   # -- Tolerations applied to every session pod
   tolerations: []
+  # -- topologySpreadConstraints of every session pod, e.g. to spread sessions over the nodes: `[{maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway}]`. A constraint without `labelSelector` counts the session pods. It applies when a session starts; running sessions are not moved
+  topologySpreadConstraints: []
   # -- runtimeClassName for session pods (gVisor, Kata); empty = default runtime
   runtimeClassName: ""
   # -- priorityClassName for session pods that request a GPU (e.g. to rank them against other GPU workloads on a single, non-time-sliced GPU); empty = default priority
