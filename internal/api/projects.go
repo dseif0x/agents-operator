@@ -1,6 +1,10 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/dseif0x/agents-operator/internal/session"
+)
 
 // ---- projects ----
 //
@@ -10,7 +14,7 @@ import "net/http"
 func (s *Server) projectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/projects", s.listProjects)
 	mux.HandleFunc("POST /api/v1/projects", s.createProject)
-	mux.HandleFunc("PATCH /api/v1/projects/{id}", s.renameProject)
+	mux.HandleFunc("PATCH /api/v1/projects/{id}", s.updateProject)
 	mux.HandleFunc("DELETE /api/v1/projects/{id}", s.deleteProject)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/project", s.setSessionProject)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/notifications", s.setSessionNotifications)
@@ -52,6 +56,8 @@ func (s *Server) ungroupSession(w http.ResponseWriter, r *http.Request) {
 
 type projectBody struct {
 	Name string `json:"name"`
+	// ParentID is the project to put it in; "" is the top level.
+	ParentID *string `json:"parent_id"`
 }
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +75,11 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	p, err := s.Sessions.CreateProject(r.Context(), principal(r).User, body.Name)
+	parent := ""
+	if body.ParentID != nil {
+		parent = *body.ParentID
+	}
+	p, err := s.Sessions.CreateProjectIn(r.Context(), principal(r).User, parent, body.Name)
 	if err != nil {
 		s.mapErr(w, err)
 		return
@@ -77,13 +87,25 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, p)
 }
 
-func (s *Server) renameProject(w http.ResponseWriter, r *http.Request) {
+// updateProject renames a project ({"name"}) or moves it with all that is in
+// it ({"parent_id"}, "" for the top level).
+func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	var body projectBody
 	if err := decode(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	p, err := s.Sessions.RenameProject(r.Context(), principal(r).User, r.PathValue("id"), body.Name)
+	if body.ParentID != nil && body.Name != "" {
+		writeErr(w, http.StatusBadRequest, "rename and move a project in separate requests")
+		return
+	}
+	var p *session.ProjectView
+	var err error
+	if body.ParentID != nil {
+		p, err = s.Sessions.MoveProject(r.Context(), principal(r).User, r.PathValue("id"), *body.ParentID)
+	} else {
+		p, err = s.Sessions.RenameProject(r.Context(), principal(r).User, r.PathValue("id"), body.Name)
+	}
 	if err != nil {
 		s.mapErr(w, err)
 		return
@@ -91,7 +113,7 @@ func (s *Server) renameProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-// deleteProject dissolves a project: its agents and chats stay, without one.
+// deleteProject dissolves a project: what is in it moves up a level.
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if err := s.Sessions.DeleteProject(r.Context(), principal(r).User, r.PathValue("id")); err != nil {
 		s.mapErr(w, err)

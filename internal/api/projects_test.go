@@ -32,6 +32,24 @@ func TestProjects(t *testing.T) {
 	if resp, _ := e.do(t, http.MethodPatch, "/api/v1/projects/"+store.NewID(), map[string]any{"name": "x"}, "hub.test"); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("rename a missing project = %d", resp.StatusCode)
 	}
+	// Nested: created inside another, moved out by PATCH, one change at a time.
+	resp, body = e.do(t, http.MethodPost, "/api/v1/projects", map[string]any{"name": "inner", "parent_id": home}, "hub.test")
+	inner, _ := body["id"].(string)
+	if resp.StatusCode != http.StatusCreated || body["parent_id"] != home {
+		t.Fatalf("create inside = %d %v", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, http.MethodPatch, "/api/v1/projects/"+home, map[string]any{"parent_id": inner}, "hub.test"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("move into its own = %d %v", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, http.MethodPatch, "/api/v1/projects/"+inner, map[string]any{"name": "x", "parent_id": ""}, "hub.test"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("rename and move = %d %v", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, http.MethodPatch, "/api/v1/projects/"+inner, map[string]any{"parent_id": ""}, "hub.test"); resp.StatusCode != http.StatusOK || body["parent_id"] != nil {
+		t.Fatalf("move to the top = %d %v", resp.StatusCode, body)
+	}
+	if resp, _ := e.do(t, http.MethodDelete, "/api/v1/projects/"+inner, nil, "hub.test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete inner = %d", resp.StatusCode)
+	}
 	resp, body = e.do(t, http.MethodGet, "/api/v1/projects", nil, "hub.test")
 	if list, _ := body["projects"].([]any); resp.StatusCode != http.StatusOK || len(list) != 2 || list[0].(map[string]any)["name"] != "Home" {
 		t.Fatalf("list = %d %v", resp.StatusCode, body)

@@ -1,4 +1,4 @@
-import { newProjectPrompt, useProjects } from "../projects";
+import { newProjectPrompt, projectLabel, useProjects } from "../projects";
 
 const NEW = "\u0000new";
 
@@ -25,7 +25,7 @@ export function ProjectSelect(props: { value: string; onChange: (id: string) => 
     >
       <option value="">No project</option>
       {(projects ?? []).map((p) => (
-        <option value={p.id}>{p.name}</option>
+        <option value={p.id}>{projectLabel(p, projects)}</option>
       ))}
       <option value={NEW}>New project…</option>
     </select>

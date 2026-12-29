@@ -488,6 +488,8 @@ export interface CreateSessionRequest {
 export interface Project {
   id: string;
   name: string;
+  /** The project this one is in; null at the top level. */
+  parent_id: string | null;
   created_at: string;
 }
 
@@ -613,9 +615,11 @@ export const api = {
     request<Chat>("PATCH", `/chats/${id}`, patch),
 
   projects: () => request<{ projects: Project[] }>("GET", "/projects"),
-  createProject: (name: string) => request<Project>("POST", "/projects", { name }),
+  createProject: (name: string, parentId = "") => request<Project>("POST", "/projects", { name, parent_id: parentId }),
   renameProject: (id: string, name: string) => request<Project>("PATCH", `/projects/${id}`, { name }),
-  /** Dissolve a project: its agents and chats stay, without one. */
+  /** Move a project with all that is in it into another ("" for the top level). */
+  moveProject: (id: string, parentId: string) => request<Project>("PATCH", `/projects/${id}`, { parent_id: parentId }),
+  /** Dissolve a project: what is in it moves up a level. */
   deleteProject: (id: string) => request<{ ok: boolean }>("DELETE", `/projects/${id}`),
   /** Move an agent into a project ("" for none); nothing else changes and nothing restarts. */
   setSessionNotifications: (id: string, on: boolean) => request<Session>("PUT", `/sessions/${id}/notifications`, { notifications: on }),
@@ -845,14 +849,14 @@ export function subscribeChats(onChat: (id: string, chat: Chat | null) => void, 
 /**
  * Project events: created or renamed (project set) or dissolved (null). On
  * a dissolve the hub sends no event per agent or chat: whoever holds them
- * clears their project_id itself.
+ * sets their project_id to movedTo, the parent of the one that is gone.
  */
-export function subscribeProjects(onProject: (id: string, project: Project | null) => void, onOpen?: () => void): () => void {
+export function subscribeProjects(onProject: (id: string, project: Project | null, movedTo: string | null) => void, onOpen?: () => void): () => void {
   return onEvents(
     {
       project: (d) => {
-        const v = d as { id: string; project?: Project };
-        onProject(v.id, v.project ?? null);
+        const v = d as { id: string; project?: Project; parent_id?: string };
+        onProject(v.id, v.project ?? null, v.parent_id || null);
       },
     },
     onOpen,

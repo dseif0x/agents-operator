@@ -2,7 +2,7 @@
 // and chats, and the open conversation with its tabs.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type Project, type Session, type User } from "../api";
-import { useProjects } from "../projects";
+import { MAX_PROJECT_DEPTH, moveTargets, newProjectPrompt, projectLabel, projectTree, useProjects } from "../projects";
 import { confirmDialog, errorDialog, promptDialog } from "../dialog";
 import { Link, navigate, type Route } from "../router";
 import { applyTheme, currentTheme } from "../theme";
@@ -116,12 +116,12 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
             }),
         ),
     );
-    // A dissolved project: the hub cleared project_id everywhere without an
+    // A dissolved project: the hub moved what was in it up a level without an
     // event per agent or chat.
-    const stopP = subscribeProjects((id, p) => {
+    const stopP = subscribeProjects((id, p, movedTo) => {
       if (p) return;
-      setSessions((cur) => cur && cur.map((s) => (s.project_id === id ? { ...s, project_id: null } : s)));
-      setChats((cur) => cur && cur.map((c) => (c.project_id === id ? { ...c, project_id: null } : c)));
+      setSessions((cur) => cur && cur.map((s) => (s.project_id === id ? { ...s, project_id: movedTo } : s)));
+      setChats((cur) => cur && cur.map((c) => (c.project_id === id ? { ...c, project_id: movedTo } : c)));
     });
     const onTheme = (e: Event) => setTheme((e as CustomEvent).detail);
     addEventListener("agents-operator:theme", onTheme);
@@ -189,10 +189,12 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
     () => (projects?.length ? projectSections(projects, sessions ?? [], chats ?? [], agents, chatList, q) : null),
     [projects, sessions, chats, agents, chatList, q],
   );
-  // The project of what is open expands.
+  // The project of what is open expands, and the ones around it.
   const activeKey = current ? sectionKey(current.project_id, projects) : currentChat ? sectionKey(currentChat.project_id, projects) : "";
   useEffect(() => {
-    if (sections && activeKey) setSection(activeKey, false);
+    if (!sections || !activeKey) return;
+    setSection(activeKey, false);
+    sections.find((s) => s.key === activeKey)?.above.forEach((k) => setSection(k, false));
   }, [activeKey, Boolean(sections)]);
   const agentBlocks = (list: Session[]) =>
     families(list).map((f) =>
@@ -332,8 +334,10 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
           {sections ? (
             <>
               {sections.map((sec) => {
+                // Inside a collapsed project nothing shows, its header sums it up.
+                if (!q && sec.above.some((k) => collapsed[k])) return null;
                 const closed = !q && Boolean(collapsed[sec.key]);
-                return (
+                const body = (
                   <>
                     <ProjectHead sec={sec} closed={closed} onToggle={() => toggle(sec.key)} onMenu={(anchor) => setMenu({ project: sec.project!, anchor })} />
                     {!closed && (
@@ -343,7 +347,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
                         {sec.chats.map((c) => (
                           <ChatRow c={c} active={c.id === currentChat?.id} />
                         ))}
-                        {sec.project && sec.total === 0 && (
+                        {sec.project && sec.total === 0 && !sec.nested && (
                           <div class="sh-empty-list">
                             Nothing here yet. <Link href={`/new?project=${sec.project.id}`}>New agent</Link>
                           </div>
@@ -352,9 +356,16 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
                     )}
                   </>
                 );
+                return sec.above.length ? (
+                  <div key={sec.key} class="sh-sub-project" style={{ marginLeft: `${sec.above.length * 12}px` }}>
+                    {body}
+                  </div>
+                ) : (
+                  body
+                );
               })}
               {q && sections.length === 0 && <div class="sh-empty-list">Nothing matches.</div>}
-              {menu && <ProjectMenu {...menu} onClose={() => setMenu(null)} />}
+              {menu && <ProjectMenu {...menu} projects={projects ?? []} onClose={() => setMenu(null)} />}
             </>
           ) : (
             <>
@@ -461,7 +472,10 @@ interface Section {
   /** What is shown: the search's matches, or all of it. */
   agents: Session[];
   chats: Chat[];
-  /** All of it, whatever the search: for the collapsed header. */
+  /** The keys of the projects around it, outermost first, and whether there are any inside. */
+  above: string[];
+  nested: boolean;
+  /** All of it and of the projects inside, whatever the search: for the collapsed header. */
   total: number;
   attention: boolean;
   unread: number;
@@ -473,11 +487,11 @@ function sectionKey(projectId: string | null, projects: Project[] | null): strin
 }
 
 /**
- * The sidebar's sections: each project by name, then the agents and chats
- * without one. shownAgents and shownChats are the sorted lists after the
- * search; a project whose name matches shows all of its own. While
- * searching, sections without a match are left out; otherwise only an
- * empty "No project" is.
+ * The sidebar's sections: each project by name, followed by the ones inside
+ * it, then the agents and chats without one. shownAgents and shownChats are the sorted lists after the
+ * search; a project whose name matches shows all that is in it. While
+ * searching, sections without a match are left out (the projects around a
+ * match stay, as headers); otherwise only an empty "No project" is.
  */
 function projectSections(projects: Project[], sessions: Session[], chats: Chat[], shownAgents: Session[], shownChats: Chat[], q: string): Section[] {
   const known = new Set(projects.map((p) => p.id));
@@ -485,24 +499,30 @@ function projectSections(projects: Project[], sessions: Session[], chats: Chat[]
   const byActivity = (list: Session[]) => [...list].sort((a, b) => lastActive(b).localeCompare(lastActive(a)));
   const byMessage = (list: Chat[]) =>
     [...list].sort((a, b) => (b.last_message?.created_at ?? b.created_at).localeCompare(a.last_message?.created_at ?? a.created_at));
-  const out: Section[] = [];
-  for (const project of [...projects, null]) {
+  const tree = projectTree(projects);
+  const all: Section[] = [...tree, null].map((node) => {
+    const project = node?.project ?? null;
     const id = project?.id ?? "";
-    const allAgents = sessions.filter((s) => of(s.project_id) === id);
-    const allChats = chats.filter((c) => of(c.project_id) === id);
-    const whole = Boolean(q && project?.name.toLowerCase().includes(q));
-    const sec: Section = {
+    // The project and the ones inside it.
+    const ids = new Set([id, ...tree.filter((n) => project && n.above.includes(project)).map((n) => n.project.id)]);
+    const inAll = sessions.filter((s) => ids.has(of(s.project_id)));
+    const chatsInAll = chats.filter((c) => ids.has(of(c.project_id)));
+    const whole = Boolean(q && node && [...node.above, node.project].some((p) => p.name.toLowerCase().includes(q)));
+    return {
       key: project ? `project:${project.id}` : "project:none",
       project,
-      agents: whole ? byActivity(allAgents) : shownAgents.filter((s) => of(s.project_id) === id),
-      chats: whole ? byMessage(allChats) : shownChats.filter((c) => of(c.project_id) === id),
-      total: allAgents.length + allChats.length,
-      attention: allAgents.some(needsYou),
-      unread: allChats.filter((c) => c.unread > 0).length,
+      agents: whole ? byActivity(sessions.filter((s) => of(s.project_id) === id)) : shownAgents.filter((s) => of(s.project_id) === id),
+      chats: whole ? byMessage(chats.filter((c) => of(c.project_id) === id)) : shownChats.filter((c) => of(c.project_id) === id),
+      above: (node?.above ?? []).map((p) => `project:${p.id}`),
+      nested: ids.size > 1,
+      total: inAll.length + chatsInAll.length,
+      attention: inAll.some(needsYou),
+      unread: chatsInAll.filter((c) => c.unread > 0).length,
     };
-    if (q ? sec.agents.length + sec.chats.length > 0 : project || sec.total > 0) out.push(sec);
-  }
-  return out;
+  });
+  if (!q) return all.filter((sec) => sec.project || sec.total > 0);
+  const hits = all.filter((sec) => sec.agents.length + sec.chats.length > 0);
+  return all.filter((sec) => hits.includes(sec) || hits.some((h) => h.above.includes(sec.key)));
 }
 
 /**
@@ -557,7 +577,12 @@ function ProjectToggle({ sec, closed, onToggle }: { sec: Section; closed: boolea
  * button moves: the list or the page scrolls, or the window is resized.
  * Other scrolling (a conversation following its agent) leaves it open.
  */
-function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: HTMLElement; onClose: () => void }) {
+function ProjectMenu({ project, projects, anchor, onClose }: { project: Project; projects: Project[]; anchor: HTMLElement; onClose: () => void }) {
+  // "Move to…" turns the menu into the list of places.
+  const [moving, setMoving] = useState(false);
+  const targets = moveTargets(project, projects);
+  const depth = projectTree(projects).find((n) => n.project.id === project.id)?.depth ?? 0;
+  const parent = projects.find((p) => p.id === project.parent_id);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const away = (e: Event) => {
@@ -595,7 +620,24 @@ function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: H
   // Below the button, its right edge on the button's, kept on the screen.
   const width = 220;
   const left = Math.max(8, Math.min(x - width, innerWidth - width - 8));
-  const top = Math.min(y + 4, innerHeight - 180);
+  const top = Math.min(y + 4, innerHeight - 260);
+  if (moving)
+    return (
+      <div class="sh-menu sh-project-menu" role="menu" ref={ref} style={{ position: "fixed", left: `${left}px`, top: `${top}px`, right: "auto", width: `${width}px` }}>
+        <div class="rt-hint" style={{ padding: "4px 10px 6px" }}>Move {project.name} to</div>
+        <div class="sh-menu-scroll" style={{ maxHeight: "200px" }}>
+          {[{ id: "", name: "Top level" }, ...targets.map((n) => ({ id: n.project.id, name: projectLabel(n.project, projects) }))].map((t) => {
+            const here = (parent?.id ?? "") === t.id;
+            return (
+              <button disabled={here} title={t.name} onClick={() => act(() => api.moveProject(project.id, t.id))}>
+                <span style={{ width: 16, flex: "none" }}>{here && <Icon name="check" size={14} />}</span>
+                <span class="sh-model-name">{t.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
   return (
     <div class="sh-menu sh-project-menu" role="menu" ref={ref} style={{ position: "fixed", left: `${left}px`, top: `${top}px`, right: "auto", width: `${width}px` }}>
       <button onClick={() => go(`/new?project=${project.id}`)}>
@@ -604,6 +646,11 @@ function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: H
       <button onClick={() => go(`/chats/new?project=${project.id}`)}>
         <Icon name="chats" size={16} /> New chat here
       </button>
+      {depth + 1 < MAX_PROJECT_DEPTH && (
+        <button onClick={() => act(() => newProjectPrompt(project))}>
+          <Icon name="folder" size={16} /> New project here
+        </button>
+      )}
       <button
         onClick={() =>
           act(async () => {
@@ -614,12 +661,17 @@ function ProjectMenu({ project, anchor, onClose }: { project: Project; anchor: H
       >
         <Icon name="pencil" size={16} /> Rename
       </button>
+      {(parent || targets.length > 0) && (
+        <button onClick={() => setMoving(true)}>
+          <Icon name="folder" size={16} /> Move to…
+        </button>
+      )}
       <hr />
       <button
         class="danger"
         onClick={() =>
           act(async () => {
-            if (!(await confirmDialog({ title: `Dissolve ${project.name}?`, message: "Its agents and chats stay, without a project.", confirmLabel: "Dissolve project", danger: true }))) return;
+            if (!(await confirmDialog({ title: `Dissolve ${project.name}?`, message: parent ? `What is in it moves to ${parent.name}.` : projects.some((p) => p.parent_id === project.id) ? "Its agents and chats stay, without a project. The projects in it move to the top level." : "Its agents and chats stay, without a project.", confirmLabel: "Dissolve project", danger: true }))) return;
             await api.deleteProject(project.id);
           })
         }

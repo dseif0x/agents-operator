@@ -8,7 +8,7 @@ import { Link } from "../router";
 import { Avatar } from "./Avatar";
 import { Icon } from "./icons";
 import { shortTime } from "./format";
-import { groupByProject, useProjects } from "../projects";
+import { groupByProject, projectLabel, useProjects } from "../projects";
 import { confirmDialog } from "../dialog";
 
 const localTZ = (() => {
@@ -745,9 +745,9 @@ export function RoutinesPage({ sessions, chats }: { sessions: Session[]; chats: 
     const chatGroups = groupByProject(chats, projects);
     targetGroups.splice(0, 1);
     for (const p of [...projects, null]) {
-      const agents = agentGroups.find((g) => g.project === p)?.items ?? [];
-      const inChats = chatGroups.find((g) => g.project === p)?.items ?? [];
-      if (agents.length + inChats.length > 0) targetGroups.push({ name: p?.name ?? "No project", agents, chats: inChats });
+      const agents = agentGroups.find((g) => g.project?.id === p?.id)?.items ?? [];
+      const inChats = chatGroups.find((g) => g.project?.id === p?.id)?.items ?? [];
+      if (agents.length + inChats.length > 0) targetGroups.push({ name: p ? projectLabel(p, projects) : "No project", agents, chats: inChats });
     }
   }
 

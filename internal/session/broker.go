@@ -19,6 +19,9 @@ type Event struct {
 	Chat    *ChatView    `json:"chat,omitempty"`
 	Message *MessageView `json:"message,omitempty"`
 	Project *ProjectView `json:"project,omitempty"`
+	// ParentID is where the contents of a deleted project went (type
+	// "project" without Project); empty for no project.
+	ParentID string `json:"parent_id,omitempty"`
 	// Item is a conversation item that changed (type "item"; ID is the
 	// session). Status "deleted" means it is gone.
 	Item *store.ConvItem `json:"item,omitempty"`

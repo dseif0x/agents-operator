@@ -35,6 +35,13 @@ see them apart without losing sight of who is waiting for them.
   project of its own owner. (One composite key with `ON DELETE SET NULL
   (project_id)` would do both, but the column list needs PostgreSQL 15;
   this works on 14.)
+- **Projects in projects** (migration 00034): `projects.parent_id`, with
+  the same two foreign keys, up to 5 levels (`store.MaxProjectDepth`).
+  Names are unique among the projects of one parent. A project never goes
+  into itself or one inside it; the check runs with the owner's row
+  locked, so two moves at once cannot make a loop. Dissolving a project
+  moves its agents, chats and projects to its parent (at the top level:
+  out of any project), and is refused when a name there is taken.
 - An agent or a chat is in at most one project. A chat may have members
   from other projects; its project is where the chat is listed, not a
   limit on who is in it.
@@ -46,9 +53,9 @@ see them apart without losing sight of who is waiting for them.
 | Route | What it does |
 |---|---|
 | `GET /api/v1/projects` | the owner's projects, by name |
-| `POST /api/v1/projects` | `{"name"}` → `201` with the project; a taken name is `400` |
-| `PATCH /api/v1/projects/{id}` | `{"name"}`: rename |
-| `DELETE /api/v1/projects/{id}` | dissolve: the project goes, its agents and chats stay (without a project) |
+| `POST /api/v1/projects` | `{"name", "parent_id"}` → `201` with the project; a taken name is `400`; without `parent_id` it is at the top level |
+| `PATCH /api/v1/projects/{id}` | `{"name"}`: rename; `{"parent_id"}`: move with all that is in it (`""`: to the top level). One of the two per request |
+| `DELETE /api/v1/projects/{id}` | dissolve: the project goes, what is in it moves to its parent (at the top level: agents and chats stay, without a project) |
 | `PUT /api/v1/sessions/{id}/project` | `{"project_id": "…"}` moves an agent; `null` or `""` takes it out |
 
 - **Create with a project:** `project_id` in `POST /sessions` and
@@ -68,9 +75,10 @@ see them apart without losing sight of who is waiting for them.
 - `project_id` is part of the session and chat JSON, so a move reaches
   every open page with the existing `session` and `chat` events.
 - A new event `project` carries `{"id", "project"}` when a project is
-  created or renamed, and `{"id"}` alone when it is deleted. The database
-  clears the agents' and chats' `project_id` itself, without an event per
-  row, so a client that gets the deletion clears it in its own lists.
+  created, renamed or moved, and `{"id", "parent_id"}` when it is deleted.
+  The agents' and chats' `project_id` changes without an event per row, so
+  a client that gets the deletion sets it to that parent (none without
+  one) in its own lists.
 
 ## API tokens
 
@@ -94,6 +102,11 @@ see them apart without losing sight of who is waiting for them.
   jumping folders). In a section first the agents, then the chats,
   separated by a thin line; real sub-folders "Agents"/"Chats" would add
   two headers and clicks for two to four entries each.
+- A project inside another follows the agents and chats of the one around
+  it, indented, with a line along it. Collapsing a project hides what is
+  inside too, and its header counts all of it. Without nesting the sidebar
+  is the same as before. Elsewhere (selects, pickers, the overview) a
+  nested project goes by its path, "Client › Backend".
 - Then **"No project"**: the agents and chats without one. With no
   projects at all there are no project sections, and "Agents" and
   "Chats" look exactly as today.

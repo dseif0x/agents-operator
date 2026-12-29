@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { createPortal } from "preact/compat";
 import { api, MAX_FILE_BYTES, subscribeChats, subscribeItems, type Chat, type ConvItem, type Session, type SubSteps } from "../api";
 import { newestPage, putItem, putSub } from "../items";
-import { newProjectPrompt, useProjects } from "../projects";
+import { newProjectPrompt, projectLabel, useProjects } from "../projects";
 import { Link, navigate } from "../router";
 import { copyCode, renderMessage } from "../markdown";
 import { previewKind, TextPreview, VideoFile } from "../attachments";
@@ -1064,7 +1064,7 @@ function SessionMenu({ session }: { session: Session }) {
             Move {session.name} to
           </div>
           <div class="sh-menu-scroll">
-            {[{ id: "", name: "No project" }, ...(projects ?? [])].map((p) => (
+            {[{ id: "", name: "No project" }, ...(projects ?? []).map((p) => ({ id: p.id, name: projectLabel(p, projects) }))].map((p) => (
               <button onClick={() => moveTo(p.id)} disabled={(session.project_id ?? "") === p.id}>
                 <span style={{ width: 16, flex: "none" }}>{(session.project_id ?? "") === p.id && <Icon name="check" size={14} />}</span>
                 <span class="sh-model-name">{p.name}</span>
@@ -1228,7 +1228,7 @@ function InfoPanel({ session, onClose }: { session: Session; onClose: () => void
         {projects?.length ? (
           <>
             <dt>Project</dt>
-            <dd>{project ? <Link href="/projects">{project.name}</Link> : "none"}</dd>
+            <dd>{project ? <Link href="/projects">{projectLabel(project, projects)}</Link> : "none"}</dd>
           </>
         ) : null}
         <dt>Agent</dt>

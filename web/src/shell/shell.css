@@ -3087,6 +3087,11 @@ button.chat-file {
   flex: none;
 }
 
+/* a project inside another: moved in by its level, with a line along it */
+.sh-sub-project {
+  border-left: 1px solid var(--sh-border);
+}
+
 /* between a project's agents and its chats */
 .sh-divider {
   height: 1px;
