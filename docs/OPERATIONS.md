@@ -258,8 +258,8 @@ There are two kinds of token.
 | --- | --- |
 | `GET /auth/me` | the user and the token (name, sessions, expiry) |
 | `GET /sessions`, `GET /sessions/{id}` | its sessions; `env` is always empty and the list has no `defaults` |
-| `GET /sessions/events` | the event stream, with the `session`, `item` and `deleted` events of its sessions only |
-| `GET /sessions/{id}/items`, `GET /sessions/{id}/files/{file}` | the conversation (`?before=`, `?limit=`, `?turn=`) and the files in it |
+| `GET /sessions/events` | the event stream, with the `session`, `item`, `substeps` and `deleted` events of its sessions only |
+| `GET /sessions/{id}/items`, `GET /sessions/{id}/files/{file}` | the conversation (`?before=`, `?limit=`, `?turn=`; `?view=chat` pages by messages and folds the steps) and the files in it |
 | `POST /sessions/{id}/inputs` | a message to the agent: JSON `{"text": …}`, or multipart with `text` and `files` |
 | `PATCH`, `DELETE /sessions/{id}/inputs/{input}`, `POST /sessions/{id}/inputs/{input}/now` | change or withdraw a message the agent has not taken yet, or hand it over right away |
 | `POST /sessions/{id}/interrupt` | stop the running turn |

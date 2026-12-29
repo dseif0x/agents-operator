@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -384,13 +385,18 @@ func (s *Service) ApplyEvents(ctx context.Context, sess *store.Session, events [
 		return it, d
 	}
 	flush := func() error {
+		var parents []string
 		for _, key := range order {
 			it, err := conv.UpsertItem(ctx, touched[key])
 			if err != nil {
 				return err
 			}
 			s.publishItem(sess.OwnerID, sess.ID, it)
+			if p := itemParent(it); p != "" && !slices.Contains(parents, p) {
+				parents = append(parents, p)
+			}
 		}
+		s.publishSubSteps(ctx, sess, parents)
 		touched, order = map[string]*store.ConvItem{}, nil
 		return nil
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dseif0x/agents-operator/internal/runner"
 	"github.com/dseif0x/agents-operator/internal/session"
+	"github.com/dseif0x/agents-operator/internal/store"
 )
 
 // ---- conversations (docs/design/conversations.md) ----
@@ -108,6 +109,10 @@ func (s *Server) setModel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) conversationItems(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("view") == "chat" {
+		s.chatItems(w, r)
+		return
+	}
 	if turn := r.URL.Query().Get("turn"); turn != "" {
 		items, err := s.Sessions.TurnItems(r.Context(), principal(r).User.ID, r.PathValue("id"), turn)
 		if err != nil {
@@ -125,6 +130,36 @@ func (s *Server) conversationItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// chatItems serves the conversation as the chat shows it: a page counted in
+// messages, or what is behind one of its rows (?turn, ?parent, ?key).
+func (s *Server) chatItems(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	owner, id := principal(r).User.ID, r.PathValue("id")
+	var items []*store.ConvItem
+	var more bool
+	var err error
+	switch {
+	case q.Get("key") != "":
+		var it *store.ConvItem
+		if it, err = s.Sessions.Item(r.Context(), owner, id, q.Get("key")); err == nil {
+			items = []*store.ConvItem{it}
+		}
+	case q.Get("parent") != "":
+		items, err = s.Sessions.SubAgentItems(r.Context(), owner, id, q.Get("parent"))
+	case q.Get("turn") != "":
+		items, err = s.Sessions.ChatTurn(r.Context(), owner, id, q.Get("turn"))
+	default:
+		before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		items, more, err = s.Sessions.ChatItems(r.Context(), owner, id, before, limit)
+	}
+	if err != nil {
+		s.mapErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": more})
 }
 
 func (s *Server) sendInput(w http.ResponseWriter, r *http.Request) {

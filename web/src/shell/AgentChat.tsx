@@ -2,7 +2,8 @@
 // folded per turn, the queue, and the composer.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
-import { api, MAX_FILE_BYTES, subscribeChats, subscribeItems, type Chat, type ConvItem, type Session } from "../api";
+import { api, MAX_FILE_BYTES, subscribeChats, subscribeItems, type Chat, type ConvItem, type Session, type SubSteps } from "../api";
+import { newestPage, putItem, putSub } from "../items";
 import { newProjectPrompt, useProjects } from "../projects";
 import { Link, navigate } from "../router";
 import { copyCode, renderMessage } from "../markdown";
@@ -28,7 +29,8 @@ type Block =
   | { type: "request"; item: ConvItem }
   | { type: "tasks"; item: ConvItem; key: string };
 
-const PAGE = 200;
+// Messages per page; the steps between them come along without counting.
+const PAGE = 60;
 
 function draftKey(id: string) {
   return `agents-operator.draft.${id}`;
@@ -44,48 +46,79 @@ export function AgentChat({ session }: { session: Session }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
-  const upsert = (it: ConvItem) =>
-    setItems((cur) => {
-      if (!cur) return cur;
-      const i = cur.findIndex((x) => x.key === it.key);
-      if (it.status === "deleted") return i < 0 ? cur : cur.filter((_, j) => j !== i);
-      if (i >= 0) {
-        if (new Date(cur[i].updated_at) > new Date(it.updated_at) && cur[i].id === it.id) return cur;
-        const next = cur.slice();
-        next[i] = it;
-        return next;
-      }
-      const next = [...cur, it];
-      next.sort((a, b) => a.id - b.id);
-      return next;
-    });
-
-  const load = () =>
-    api
-      .items(id, 0, PAGE)
-      .then((r) => {
-        setItems(r.items);
-        setHasMore(r.items.length >= PAGE);
-        setError("");
-      })
-      .catch((e) => setError((e as Error).message));
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
   useEffect(() => {
     setSlot(document.getElementById("sh-topbar-slot"));
-    load();
-    return subscribeItems(id, upsert, load);
+    let live = true;
+    // What changes while a page is on its way, applied on top of it: the
+    // page may have been read before the change.
+    let loading = 0;
+    let missed: ((cur: ConvItem[]) => ConvItem[])[] = [];
+    const change = (fn: (cur: ConvItem[]) => ConvItem[]) => {
+      if (loading) missed.push(fn);
+      setItems((cur) => cur && fn(cur));
+    };
+    const load = () => {
+      loading++;
+      api
+        .chatItems(id, 0, PAGE)
+        .then((r) => {
+          if (!live) return;
+          const fns = missed;
+          setItems((cur) => {
+            const next = newestPage(cur, r.items);
+            if (!next.kept) setHasMore(r.has_more);
+            return fns.reduce((list, fn) => fn(list), next.items);
+          });
+          setError("");
+        })
+        .catch((e) => live && setError((e as Error).message))
+        .finally(() => {
+          if (--loading === 0) missed = [];
+        });
+    };
+    // The event stream loads the page once it is open (at once if it is), so
+    // nothing falls between the two. Without a stream the chat still shows.
+    let asked = false;
+    const stop = subscribeItems(
+      id,
+      (it) => change((cur) => putItem(cur, it)),
+      () => {
+        asked = true;
+        load();
+      },
+      (key, sub) => change((cur) => putSub(cur, key, sub)),
+    );
+    const fallback = setTimeout(() => asked || load(), 1500);
+    return () => {
+      live = false;
+      clearTimeout(fallback);
+      stop();
+    };
   }, [id]);
 
   const loadOlder = async () => {
-    if (!items?.length) return;
+    if (!items?.length || loadingOlder) return;
     const el = scroller.current;
-    const before = el ? el.scrollHeight - el.scrollTop : 0;
-    const r = await api.items(id, items[0].id, PAGE);
-    setHasMore(r.items.length >= PAGE);
-    setItems((cur) => [...r.items, ...(cur ?? [])]);
-    requestAnimationFrame(() => {
-      if (el) el.scrollTop = el.scrollHeight - before;
-    });
+    setLoadingOlder(true);
+    try {
+      const r = await api.chatItems(id, items[0].id, PAGE);
+      const before = el ? el.scrollHeight - el.scrollTop : 0;
+      setHasMore(r.has_more);
+      setItems((cur) => {
+        const first = cur?.[0]?.id ?? Infinity;
+        return [...r.items.filter((x) => x.id < first), ...(cur ?? [])];
+      });
+      setError("");
+      requestAnimationFrame(() => {
+        if (el) el.scrollTop = el.scrollHeight - before;
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoadingOlder(false);
+    }
   };
 
   // Follow the end of the conversation while the reader is there.
@@ -165,8 +198,8 @@ export function AgentChat({ session }: { session: Session }) {
             {error && <div class="cv-error">{error}</div>}
             {items === null && !error && <div class="cv-notice">Loading…</div>}
             {hasMore && (
-              <button class="sh-btn small cv-load-more" onClick={loadOlder}>
-                Load earlier messages
+              <button class="sh-btn small cv-load-more" onClick={loadOlder} disabled={loadingOlder}>
+                {loadingOlder ? "Loading…" : "Load earlier messages"}
               </button>
             )}
             {items?.length === 0 && (
@@ -223,7 +256,7 @@ function toBlocks(items: ConvItem[]): Block[] {
       steps = null;
       continue;
     }
-    const isStep = it.kind === "tool" || it.kind === "thinking" || (it.kind === "text" && it.data.parent);
+    const isStep = it.kind === "tool" || it.kind === "thinking";
     if (isStep) {
       if (!steps || (steps[0].turn !== it.turn && it.turn)) {
         steps = [];
@@ -254,6 +287,13 @@ function toBlocks(items: ConvItem[]): Block[] {
   return out;
 }
 
+/** Markdown, rendered again only when its text changes: the chat draws
+ *  itself anew with every event. */
+function Markdown({ text, class: cls = "cv-bubble cv-md" }: { text: string; class?: string }) {
+  const html = useMemo(() => renderMessage(text, []), [text]);
+  return <div class={cls} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
 function BlockView({ b, session }: { b: Block; session: Session }) {
   switch (b.type) {
     case "date":
@@ -269,13 +309,13 @@ function BlockView({ b, session }: { b: Block; session: Session }) {
     case "text":
       return (
         <div class="cv-agent">
-          <div class={`cv-bubble cv-md ${b.item.status === "running" ? "cv-cursor" : ""}`} dangerouslySetInnerHTML={{ __html: renderMessage(b.item.data.text ?? "", []) }} />
+          <Markdown text={b.item.data.text ?? ""} class={`cv-bubble cv-md ${b.item.status === "running" ? "cv-cursor" : ""}`} />
         </div>
       );
     case "files":
       return (
         <div class="cv-agent">
-          {b.item.data.text && <div class="cv-bubble cv-md" dangerouslySetInnerHTML={{ __html: renderMessage(b.item.data.text, []) }} />}
+          {b.item.data.text && <Markdown text={b.item.data.text} />}
           <FileList sessionId={session.id} files={b.item.data.files ?? []} agent />
         </div>
       );
@@ -319,7 +359,7 @@ function RoutineMarker({ item, folded }: { item: ConvItem; folded: ConvItem[] })
         <div class="cv-routine-body">
           <div class="cv-routine-instr">{rt.instruction}</div>
           {folded.filter((f) => f.kind === "text").map((f) => (
-            <div class="cv-bubble cv-md" dangerouslySetInnerHTML={{ __html: renderMessage(f.data.text ?? "", []) }} />
+            <Markdown key={f.key} text={f.data.text ?? ""} />
           ))}
         </div>
       )}
@@ -489,7 +529,7 @@ export function TurnSteps({ sessionId, turn }: { sessionId: string; turn: string
   useEffect(() => {
     let live = true;
     api
-      .turnItems(sessionId, turn)
+      .chatTurn(sessionId, turn)
       .then((r) => live && setItems(r.items.filter((it) => it.kind === "tool" || it.kind === "thinking")))
       .catch(() => live && setItems([]));
     return () => {
@@ -506,21 +546,25 @@ function Steps({ items, sessionId }: { items: ConvItem[]; sessionId: string }) {
   const running = items.find((it) => it.status === "running");
   const [open, setOpen] = useState(false);
   const failed = items.filter((it) => it.status === "failed").length;
+  const agents = items.filter(isSubAgent);
+  // One left in the background works on after its tool call returned.
+  const agentAtWork = agents.find((it) => it.sub?.running);
   const tools = items.filter((it) => it.kind === "tool");
   const first = new Date(items[0].created_at).getTime();
-  const last = Math.max(...items.map((it) => new Date(it.updated_at).getTime()));
+  const last = Math.max(...items.map((it) => Math.max(new Date(it.updated_at).getTime(), it.sub ? new Date(it.sub.updated_at).getTime() : 0)));
   const secs = Math.max(0, Math.round((last - first) / 1000));
   const duration = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
   let label: string;
   if (running) label = running.kind === "tool" ? `${toolVerb[running.data.tool?.kind ?? "other"] ? "Running" : ""} ${stepTitle(running)}`.trim() : stepTitle(running);
   else if (tools.length === 0) label = "Thought it through";
   else label = `Worked through ${tools.length} step${tools.length === 1 ? "" : "s"}`;
+  if (agents.length > 1 || (agents.length && !running)) label += ` · ${agents.length} sub-agent${agents.length === 1 ? "" : "s"}`;
   return (
     <div class="cv-steps">
       <button class="cv-steps-head" onClick={() => setOpen((o) => !o)}>
-        {running ? <span class="cv-spin" /> : failed ? <Icon name="alert" size={16} class="cv-bad" /> : <Icon name="check" size={16} class="cv-ok" />}
+        {running || agentAtWork ? <span class="cv-spin" /> : failed ? <Icon name="alert" size={16} class="cv-bad" /> : <Icon name="check" size={16} class="cv-ok" />}
         <span class="label">{label}</span>
-        <span class="count">{running ? "" : duration}</span>
+        <span class="count">{running || agentAtWork ? "" : duration}</span>
         <Icon name={open ? "chevronDown" : "chevronRight"} size={15} />
       </button>
       {seen.length > 0 && !open && <FileList sessionId={sessionId} files={seen} agent small />}
@@ -535,37 +579,71 @@ function Steps({ items, sessionId }: { items: ConvItem[]; sessionId: string }) {
   );
 }
 
+/** A tool call that started a sub-agent. */
+function isSubAgent(it: ConvItem): boolean {
+  const name = it.data.tool?.name;
+  return it.kind === "tool" && (Boolean(it.sub) || name === "Task" || name === "Agent");
+}
+
+/** One step, with its input and output once opened. A sub-agent is one step
+ *  too: what it did unfolds under it. */
 function Step({ it, sessionId }: { it: ConvItem; sessionId: string }) {
   const [open, setOpen] = useState(false);
+  const [whole, setWhole] = useState<ConvItem | null>(null);
+  const [error, setError] = useState("");
+  // Pages bring steps without their bulk; it is fetched on opening, and
+  // again when the step changed since.
+  const slim = Boolean(it.data.slim);
+  useEffect(() => {
+    if (!open || !slim) return;
+    let live = true;
+    setError("");
+    api
+      .item(sessionId, it.key)
+      .then((r) => live && setWhole(r))
+      .catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [open, slim, sessionId, it.key, it.updated_at]);
+  const full = slim ? whole : it;
   const t = it.data.tool;
+  const agent = isSubAgent(it);
   const kind = it.kind === "tool" ? (t?.kind ?? "other") : it.kind === "thinking" ? "thinking" : "sub";
-  const icon = it.kind === "thinking" ? "sparkle" : it.kind === "text" ? "bot" : toolIcon[kind] ?? "wrench";
+  const icon = it.kind === "thinking" ? "sparkle" : it.kind === "text" || agent ? "bot" : toolIcon[kind] ?? "wrench";
   const verb = it.kind === "tool" ? toolVerb[kind] : "";
   const mono = kind === "command";
+  const ft = full?.data.tool;
   return (
     <>
       <div class={`cv-step ${it.status === "failed" ? "failed" : ""}`} onClick={() => setOpen((o) => !o)}>
-        {it.status === "running" ? <span class="cv-spin" /> : <Icon name={icon} size={15} />}
+        {it.status === "running" || it.sub?.running ? <span class="cv-spin" /> : <Icon name={icon} size={15} />}
         <span class="t">
-          {verb && <span class="kind">{verb}</span>}
+          {agent ? <span class="kind">Sub-agent</span> : verb && <span class="kind">{verb}</span>}
           {mono ? <code>{stepTitle(it)}</code> : stepTitle(it)}
         </span>
+        {it.sub && (
+          <span class="n">
+            {it.sub.steps} step{it.sub.steps === 1 ? "" : "s"}
+          </span>
+        )}
         {it.status === "failed" && <Icon name="alert" size={14} class="cv-bad" />}
       </div>
-      {open && it.kind === "thinking" && <div class="cv-thinking">{it.data.text}</div>}
-      {open && it.kind === "text" && <div class="cv-thinking">{it.data.text}</div>}
-      {open && it.kind === "tool" && (
+      {open && !full && <div class="cv-thinking">{error || "Loading…"}</div>}
+      {open && full && it.kind !== "tool" && <div class="cv-thinking">{full.data.text}</div>}
+      {open && it.kind === "tool" && agent && <SubAgentSteps parent={it.key} sub={it.sub} sessionId={sessionId} />}
+      {open && full && it.kind === "tool" && (
         <div class="cv-step-detail">
-          {t?.input && t.input !== t.title && (
+          {ft?.input && ft.input !== ft.title && (
             <>
               <span class="lbl">Input</span>
-              <pre>{prettyJSON(t.input)}</pre>
+              <pre>{prettyJSON(ft.input)}</pre>
             </>
           )}
-          {t?.output ? (
+          {ft?.output ? (
             <>
-              <span class="lbl">{t.error ? "Error" : "Output"}</span>
-              <pre>{t.output}</pre>
+              <span class="lbl">{ft.error ? "Error" : "Output"}</span>
+              <pre>{ft.output}</pre>
             </>
           ) : (
             <span class="lbl">{it.status === "running" ? "Running…" : "No output"}</span>
@@ -574,6 +652,51 @@ function Step({ it, sessionId }: { it: ConvItem; sessionId: string }) {
         </div>
       )}
     </>
+  );
+}
+
+/** What a sub-agent did, fetched when its step is opened and kept current. */
+function SubAgentSteps({ parent, sub, sessionId }: { parent: string; sub?: SubSteps; sessionId: string }) {
+  const [items, setItems] = useState<ConvItem[] | null>(null);
+  const [error, setError] = useState("");
+  // The count changes with every step. One fetch waits at a time, so a busy
+  // sub-agent costs a request per interval and still keeps moving.
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const live = useRef(true);
+  const loaded = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
+  useEffect(() => {
+    if (timer.current) return;
+    timer.current = setTimeout(
+      () => {
+        timer.current = undefined;
+        api
+          .subAgentItems(sessionId, parent)
+          .then((r) => {
+            if (!live.current) return;
+            loaded.current = true;
+            setItems(r.items);
+            setError("");
+          })
+          .catch((e) => live.current && setError((e as Error).message));
+      },
+      loaded.current ? 1000 : 0,
+    );
+  }, [sessionId, parent, sub?.updated_at]);
+  if (!items) return <div class="cv-thinking">{error || "Loading…"}</div>;
+  if (!items.length) return null;
+  return (
+    <div class="cv-sub-steps">
+      {items.map((it) => (
+        <Step key={it.key} it={it} sessionId={sessionId} />
+      ))}
+    </div>
   );
 }
 

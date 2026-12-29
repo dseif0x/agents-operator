@@ -22,6 +22,10 @@ type Event struct {
 	// Item is a conversation item that changed (type "item"; ID is the
 	// session). Status "deleted" means it is gone.
 	Item *store.ConvItem `json:"item,omitempty"`
+	// Key and Sub: the steps of the sub-agent started by the tool call Key
+	// changed (type "substeps"; ID is the session).
+	Key string          `json:"key,omitempty"`
+	Sub *store.SubSteps `json:"sub,omitempty"`
 }
 
 // Broker fans session events out to SSE subscribers, per owner.
