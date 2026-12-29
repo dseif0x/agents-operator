@@ -111,7 +111,8 @@ see them apart without losing sight of who is waiting for them.
   projects at all there are no project sections, and "Agents" and
   "Chats" look exactly as today.
 - A collapsed project header shows the number of agents and chats, a dot
-  when one of its agents needs you, and the number of unread chats.
+  when one of its agents needs you, and the number of agents and chats
+  with something unread.
   Collapsing is remembered (`localStorage`, one key per project). The
   project of the agent or chat that is open expands by itself.
 - An empty project shows a short hint with "New agent".

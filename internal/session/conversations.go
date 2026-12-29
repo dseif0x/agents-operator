@@ -403,6 +403,7 @@ func (s *Service) ApplyEvents(ctx context.Context, sess *store.Session, events [
 	now := time.Now()
 	// Pushes for the owner, sent once the batch is stored.
 	var pushes []func()
+	unread := false // a turn ended with something for the owner to see
 	for _, ev := range events {
 		switch ev.Type {
 		case convo.EventInfo:
@@ -578,10 +579,12 @@ func (s *Service) ApplyEvents(ctx context.Context, sess *store.Session, events [
 			_, chatTurn := s.chatTurns.LoadAndDelete(ev.Turn)
 			switch turn, errText := ev.Turn, ev.Error; {
 			case ev.Status == convo.StatusFailed:
+				unread = true
 				pushes = append(pushes, func() {
 					s.notifyConvo(sess, sess.Name+" hit an error", firstNonEmptyStr(plainText(errText, 160), "The turn failed."))
 				})
 			case ev.Status == convo.StatusDone && len(quiet) == 0 && !chatTurn:
+				unread = true
 				pushes = append(pushes, func() { s.notifyConvo(sess, sess.Name, s.turnReply(ctx, sess.ID, turn)) })
 			}
 			for _, input := range quiet {
@@ -615,11 +618,21 @@ func (s *Service) ApplyEvents(ctx context.Context, sess *store.Session, events [
 	for _, fn := range pushes {
 		fn()
 	}
+	changed := false
+	if unread {
+		updated, err := s.Store.Sessions().SetUnread(ctx, sess.ID, true)
+		if err != nil {
+			return err
+		}
+		sess.Unread, changed = updated.Unread, true
+	}
 	if b := mustJSON(sum); string(b) != string(mustJSON(before)) {
 		if err := s.Store.Sessions().SetConversation(ctx, sess.ID, b); err != nil {
 			return err
 		}
-		sess.Conversation = b
+		sess.Conversation, changed = b, true
+	}
+	if changed {
 		s.SessionChanged(ctx, sess)
 	}
 	return nil

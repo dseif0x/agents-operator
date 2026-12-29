@@ -337,6 +337,16 @@
   flex: none;
 }
 
+/* an agent finished something its owner has not seen */
+.sh-unread-dot {
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--sh-strong);
+  flex: none;
+}
+
 /* an agent and its duplicates: one block, held by a thin bracket */
 .sh-family {
   position: relative;

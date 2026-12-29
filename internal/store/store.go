@@ -252,6 +252,9 @@ type Session struct {
 	// the session (a finished turn, a question or permission request, an
 	// error). What the UI shows, "Needs you" included, is not affected.
 	NoNotifications bool
+	// Unread: the agent finished a turn the owner has not looked at yet.
+	// Only SetUnread changes it; Update ignores it.
+	Unread bool
 	// ContextCompression has an OpenCode session compress its context with
 	// billion-context (a plugin baked into the runner image) instead of
 	// OpenCode's own compaction.
@@ -355,6 +358,9 @@ type Sessions interface {
 	// SetNotifications turns a session's push notifications on or off
 	// (no_notifications) without touching anything else.
 	SetNotifications(ctx context.Context, id string, on bool) (*Session, error)
+	// SetUnread marks a session as having something the owner has not seen,
+	// or as read, without touching anything else (updated_at included).
+	SetUnread(ctx context.Context, id string, unread bool) (*Session, error)
 	// Ungroup clears origin_id on an owner's sessions whose origin_id is
 	// originKey (the duplicates of a family), returning the ones it changed.
 	Ungroup(ctx context.Context, ownerID, originKey string) ([]*Session, error)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -81,6 +82,22 @@ func TestProjectStores(t *testing.T) {
 			}
 			if _, err := st.Sessions().SetNotifications(ctx, NewID(), true); err != ErrNotFound {
 				t.Fatalf("notifications of a missing session: %v", err)
+			}
+			if un, err := st.Sessions().SetUnread(ctx, s.ID, true); err != nil || !un.Unread || un.Name != "a" || !un.UpdatedAt.Equal(moved.UpdatedAt) {
+				t.Fatalf("unread = %+v, %v", un, err)
+			}
+			if _, err := st.Sessions().SetUnread(ctx, NewID(), true); err != ErrNotFound {
+				t.Fatalf("unread of a missing session: %v", err)
+			}
+			// moved was read before: saving it does not mark the session read.
+			if ed, err := st.Sessions().Update(ctx, moved); err != nil || !ed.Unread {
+				t.Fatalf("Update changed unread: %+v, %v", ed, err)
+			}
+			if list, err := st.Sessions().List(ctx, u.ID); err != nil || len(list) == 0 || !slices.ContainsFunc(list, func(x *Session) bool { return x.ID == s.ID && x.Unread }) {
+				t.Fatalf("unread in the list: %v", err)
+			}
+			if rd, err := st.Sessions().SetUnread(ctx, s.ID, false); err != nil || rd.Unread {
+				t.Fatalf("read = %+v, %v", rd, err)
 			}
 			edited := *moved
 			edited.ProjectID = web.ID // ignored
