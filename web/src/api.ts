@@ -51,6 +51,8 @@ export interface Session {
   offline?: boolean;
   /** Whether the hub sends push notifications about the session (a finished turn, a question, an error). */
   notifications: boolean;
+  /** The agent finished a turn the owner has not looked at yet. */
+  unread: boolean;
   /** Whether the agent may message the owner's other sessions directly, and be messaged by them. */
   direct_messages?: boolean;
   /** OpenCode only: billion-context compresses the context instead of OpenCode's compaction. */
@@ -623,6 +625,8 @@ export const api = {
   deleteProject: (id: string) => request<{ ok: boolean }>("DELETE", `/projects/${id}`),
   /** Move an agent into a project ("" for none); nothing else changes and nothing restarts. */
   setSessionNotifications: (id: string, on: boolean) => request<Session>("PUT", `/sessions/${id}/notifications`, { notifications: on }),
+  /** The owner has the session on screen: clears its unread dot on every device. */
+  markSessionRead: (id: string) => request<Session>("POST", `/sessions/${id}/read`),
   setSessionProject: (id: string, projectId: string) => request<Session>("PUT", `/sessions/${id}/project`, { project_id: projectId || null }),
   ungroupSession: (id: string) => request<Session>("POST", `/sessions/${id}/ungroup`),
   deleteChat: (id: string) => request<{ ok: boolean }>("DELETE", `/chats/${id}`),

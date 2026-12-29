@@ -170,6 +170,23 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
   const unreadChats = (chats ?? []).reduce((n, c) => n + (c.unread > 0 ? 1 : 0), 0);
 
   const current = route.path === "/sessions/:id" ? sessions?.find((s) => s.id === route.params.id) : undefined;
+  // What is on screen is read: when it is opened, when its agent finishes
+  // meanwhile, and when the tab comes back to the front.
+  const [visible, setVisible] = useState(!document.hidden);
+  useEffect(() => {
+    const onVisible = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+  const seenId = visible && current?.unread ? current.id : "";
+  useEffect(() => {
+    if (!seenId) return;
+    api
+      .markSessionRead(seenId)
+      .then((r) => setSessions((cur) => cur && cur.map((s) => (s.id === r.id ? { ...s, unread: r.unread } : s))))
+      .catch(() => undefined); // it stays unread; opening it again retries
+  }, [seenId]);
+  const unreadAgents = (sessions ?? []).some((s) => s.unread && s.id !== seenId);
   const currentChat = route.path === "/chats/:id" ? chats?.find((c) => c.id === route.params.id) : undefined;
   const open = Boolean(path) || ["/chats", "/routines", "/projects", "/new", "/sessions/:id/edit", "/account"].includes(route.path);
   const setSection = (k: string, closed: boolean) =>
@@ -186,8 +203,8 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
   const projects = useProjects();
   const [menu, setMenu] = useState<{ project: Project; anchor: HTMLElement } | null>(null);
   const sections = useMemo(
-    () => (projects?.length ? projectSections(projects, sessions ?? [], chats ?? [], agents, chatList, q) : null),
-    [projects, sessions, chats, agents, chatList, q],
+    () => (projects?.length ? projectSections(projects, sessions ?? [], chats ?? [], agents, chatList, q, seenId) : null),
+    [projects, sessions, chats, agents, chatList, q, seenId],
   );
   // The project of what is open expands, and the ones around it.
   const activeKey = current ? sectionKey(current.project_id, projects) : currentChat ? sectionKey(currentChat.project_id, projects) : "";
@@ -199,11 +216,11 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
   const agentBlocks = (list: Session[]) =>
     families(list).map((f) =>
       f.length === 1 ? (
-        <AgentRow key={f[0].id} s={f[0]} active={f[0].id === current?.id} />
+        <AgentRow key={f[0].id} s={f[0]} seen={f[0].id === seenId} active={f[0].id === current?.id} />
       ) : (
         <div key={f[0].origin_id || f[0].id} class="sh-family">
           {f.map((s) => (
-            <AgentRow key={s.id} s={s} active={s.id === current?.id} />
+            <AgentRow key={s.id} s={s} seen={s.id === seenId} active={s.id === current?.id} />
           ))}
         </div>
       ),
@@ -270,7 +287,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
         </Link>
         <Link href="/" class={`sh-rail-btn ${!route.path.startsWith("/chats") && route.path !== "/routines" && route.path !== "/projects" ? "active" : ""}`} title="Agents">
           <Icon name="bot" size={20} />
-          {attention.length > 0 && <span class="dot" />}
+          {(attention.length > 0 || unreadAgents) && <span class="dot" />}
         </Link>
         <Link href={chatList[0] ? `/chats/${chatList[0].id}` : "/chats/new"} class={`sh-rail-btn ${route.path.startsWith("/chats") ? "active" : ""}`} title="Chats">
           <Icon name="chats" size={20} />
@@ -328,7 +345,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
                 <Icon name={collapsed.needs ? "chevronRight" : "chevronDown"} size={14} />
               </button>
               {!collapsed.needs &&
-                attention.map((s) => <AgentRow s={s} active={s.id === current?.id} tag={projects?.length ? (projects.find((p) => p.id === s.project_id)?.name ?? "No project") : undefined} />)}
+                attention.map((s) => <AgentRow s={s} seen={s.id === seenId} active={s.id === current?.id} tag={projects?.length ? (projects.find((p) => p.id === s.project_id)?.name ?? "No project") : undefined} />)}
             </>
           )}
           {sections ? (
@@ -493,7 +510,7 @@ function sectionKey(projectId: string | null, projects: Project[] | null): strin
  * searching, sections without a match are left out (the projects around a
  * match stay, as headers); otherwise only an empty "No project" is.
  */
-function projectSections(projects: Project[], sessions: Session[], chats: Chat[], shownAgents: Session[], shownChats: Chat[], q: string): Section[] {
+function projectSections(projects: Project[], sessions: Session[], chats: Chat[], shownAgents: Session[], shownChats: Chat[], q: string, seenId: string): Section[] {
   const known = new Set(projects.map((p) => p.id));
   const of = (id: string | null) => (id && known.has(id) ? id : "");
   const byActivity = (list: Session[]) => [...list].sort((a, b) => lastActive(b).localeCompare(lastActive(a)));
@@ -517,7 +534,7 @@ function projectSections(projects: Project[], sessions: Session[], chats: Chat[]
       nested: ids.size > 1,
       total: inAll.length + chatsInAll.length,
       attention: inAll.some(needsYou),
-      unread: chatsInAll.filter((c) => c.unread > 0).length,
+      unread: chatsInAll.filter((c) => c.unread > 0).length + inAll.filter((s) => s.unread && s.id !== seenId).length,
     };
   });
   if (!q) return all.filter((sec) => sec.project || sec.total > 0);
@@ -559,7 +576,7 @@ function ProjectToggle({ sec, closed, onToggle }: { sec: Section; closed: boolea
           </span>
           {sec.attention && <span class="sh-project-dot" title="An agent needs you" />}
           {sec.unread > 0 && (
-            <span class="sh-unread" title="Chats with unread messages">
+            <span class="sh-unread" title="Agents and chats with something new">
               {sec.unread}
             </span>
           )}
@@ -682,7 +699,8 @@ function ProjectMenu({ project, projects, anchor, onClose }: { project: Project;
   );
 }
 
-function AgentRow({ s, active, tag }: { s: Session; active: boolean; tag?: string }) {
+/** seen: it is on screen, so its unread dot is about to go. */
+function AgentRow({ s, active, seen, tag }: { s: Session; active: boolean; seen: boolean; tag?: string }) {
   const status = agentStatus(s);
   const line = agentLine(s);
   return (
@@ -696,6 +714,7 @@ function AgentRow({ s, active, tag }: { s: Session; active: boolean; tag?: strin
         </div>
         <div class="sh-row-sub">
           <span class={`text ${status === "working" ? "working" : ""}`}>{line}</span>
+          {s.unread && !seen && <span class="sh-unread-dot" title="Something new" />}
         </div>
       </div>
     </Link>

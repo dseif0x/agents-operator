@@ -1444,6 +1444,8 @@ type View struct {
 	// Notifications: whether the hub sends push notifications about the
 	// session.
 	Notifications bool `json:"notifications"`
+	// Unread: the agent finished a turn the owner has not looked at yet.
+	Unread bool `json:"unread"`
 	// DirectMessages: whether the session takes part in direct messages
 	// between agents.
 	DirectMessages bool `json:"direct_messages"`
@@ -1499,7 +1501,7 @@ func (s *Service) View(sess *store.Session) View {
 		ID: sess.ID, Name: sess.Name, Agent: sess.Agent, Repos: sess.Repos,
 		ImageTag: sess.ImageTag, PVCSize: sess.PVCSize, StorageClass: sess.StorageClass, RuntimeClass: sess.RuntimeClass, Resources: sess.Resources,
 		NodeSelector: sess.NodeSelector, Tolerations: sess.Tolerations, Env: sess.Env, Autonomous: sess.Autonomous,
-		GitCredentials: !sess.NoGitCredentials, PickGitAccounts: sess.PickGitAccounts, GitAccounts: nonNil(sess.GitAccounts), Notifications: !sess.NoNotifications, DirectMessages: !sess.NoDirect, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Offline: sess.Offline, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
+		GitCredentials: !sess.NoGitCredentials, PickGitAccounts: sess.PickGitAccounts, GitAccounts: nonNil(sess.GitAccounts), Notifications: !sess.NoNotifications, Unread: sess.Unread, DirectMessages: !sess.NoDirect, ContextCompression: sess.ContextCompression, Egress: sess.Egress, Offline: sess.Offline, Persona: sess.Persona, Handle: sess.Handle, WorkDir: sess.WorkDir, AgentDefinition: sess.AgentDefinition, K8sAccess: cmp.Or(sess.K8sAccess, store.K8sAccessOff), K8sNamespaces: sess.K8sNamespaces,
 		AIAccount: sess.AIAccount, MCPServers: nonNil(sess.MCPServers), Skills: nonNil(sess.Skills), Interface: cmp.Or(sess.Interface, store.InterfaceTerminal), Conversation: sess.Conversation, State: sess.State, StateReason: sess.StateReason, CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
 		LastAttachedAt: sess.LastAttachedAt, LastOutputAt: sess.LastOutputAt, PodName: reconcile.ObjectName(sess.ID),
 	}

@@ -167,6 +167,15 @@ func (r pgSessions) SetNotifications(ctx context.Context, id string, on bool) (*
 	return s, err
 }
 
+// SetUnread marks a session unread or read.
+func (r pgSessions) SetUnread(ctx context.Context, id string, unread bool) (*Session, error) {
+	s, err := scanSession(r.pool.QueryRow(ctx, `UPDATE sessions SET unread=$2 WHERE id::text=$1 RETURNING `+sessionCols, id, unread))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return s, err
+}
+
 // Ungroup clears origin_id on the owner's sessions whose origin_id is
 // originKey (the duplicates of that family), returning those it changed.
 func (r pgSessions) Ungroup(ctx context.Context, ownerID, originKey string) ([]*Session, error) {

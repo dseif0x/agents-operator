@@ -18,6 +18,7 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/projects/{id}", s.deleteProject)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/project", s.setSessionProject)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/notifications", s.setSessionNotifications)
+	mux.HandleFunc("POST /api/v1/sessions/{id}/read", s.markSessionRead)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/ungroup", s.ungroupSession)
 }
 
@@ -36,6 +37,16 @@ func (s *Server) setSessionNotifications(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	sess, err := s.Sessions.SetSessionNotifications(r.Context(), principal(r).User, r.PathValue("id"), *in.Notifications)
+	if err != nil {
+		s.mapErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Sessions.View(sess))
+}
+
+// markSessionRead: the owner has the session on screen.
+func (s *Server) markSessionRead(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.Sessions.MarkSessionRead(r.Context(), principal(r).User, r.PathValue("id"))
 	if err != nil {
 		s.mapErr(w, err)
 		return

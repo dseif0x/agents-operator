@@ -180,6 +180,17 @@ func (r memSessions) SetNotifications(_ context.Context, id string, on bool) (*S
 	return copySession(s), nil
 }
 
+func (r memSessions) SetUnread(_ context.Context, id string, unread bool) (*Session, error) {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	s, ok := r.m.sessions[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	s.Unread = unread
+	return copySession(s), nil
+}
+
 func (r memSessions) Ungroup(_ context.Context, ownerID, originKey string) ([]*Session, error) {
 	r.m.mu.Lock()
 	defer r.m.mu.Unlock()

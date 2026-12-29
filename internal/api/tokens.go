@@ -276,6 +276,7 @@ var tokenRoutes = map[string]tokenAccess{
 	"GET /api/v1/sessions/{id}/events":               tokenUser,
 	"GET /api/v1/sessions/{id}/logs":                 tokenUser,
 	"POST /api/v1/sessions/{id}/background":          tokenUser,
+	"POST /api/v1/sessions/{id}/read":                tokenUser,
 	"POST /api/v1/sessions/{id}/model":               tokenUser,
 	"GET /api/v1/sessions/{id}/memories":             tokenUser,
 	"POST /api/v1/sessions/{id}/memories":            tokenUser,
