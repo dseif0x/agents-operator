@@ -144,3 +144,94 @@ func TestProjectStores(t *testing.T) {
 		})
 	}
 }
+
+func TestNestedProjectStores(t *testing.T) {
+	for name, st := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			u := &User{Username: "nest-owner-" + name, PasswordHash: "h"}
+			other := &User{Username: "nest-other-" + name, PasswordHash: "h"}
+			for _, x := range []*User{u, other} {
+				if err := st.Users().Create(ctx, x); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ps := st.Projects()
+			add := func(name, parent string) string {
+				t.Helper()
+				p := &Project{OwnerID: u.ID, Name: name, ParentID: parent}
+				if err := ps.Create(ctx, p); err != nil {
+					t.Fatalf("create %s: %v", name, err)
+				}
+				return p.ID
+			}
+			parent := func(id, want string) {
+				t.Helper()
+				if p, err := ps.Get(ctx, u.ID, id); err != nil || p.ParentID != want {
+					t.Fatalf("parent of %s = %+v, %v; want %q", id, p, err, want)
+				}
+			}
+			a, b := add("A", ""), add("B", "")
+			// The same name in two places, not twice in one.
+			aBack, bBack := add("Backend", a), add("backend", b)
+			parent(aBack, a)
+			if err := ps.Create(ctx, &Project{OwnerID: u.ID, Name: "BACKEND", ParentID: a}); err != ErrConflict {
+				t.Fatalf("a second Backend in A: %v", err)
+			}
+			if _, err := ps.Move(ctx, u.ID, bBack, a); err != ErrConflict {
+				t.Fatalf("move next to the same name: %v", err)
+			}
+			// Only the owner's projects, and never into itself.
+			if err := ps.Create(ctx, &Project{OwnerID: other.ID, Name: "x", ParentID: a}); err != ErrNotFound {
+				t.Fatalf("create in someone else's: %v", err)
+			}
+			if _, err := ps.Move(ctx, other.ID, aBack, ""); err != ErrNotFound {
+				t.Fatalf("move someone else's: %v", err)
+			}
+			for _, to := range []string{a, aBack} {
+				if _, err := ps.Move(ctx, u.ID, a, to); err != ErrProjectCycle {
+					t.Fatalf("move A into %s: %v", to, err)
+				}
+			}
+			// Depth: A > Backend > l3 > l4 > l5 is the most.
+			l3 := add("l3", aBack)
+			l4 := add("l4", l3)
+			l5 := add("l5", l4)
+			if err := ps.Create(ctx, &Project{OwnerID: u.ID, Name: "l6", ParentID: l5}); err != ErrProjectDepth {
+				t.Fatalf("a sixth level: %v", err)
+			}
+			if _, err := ps.Move(ctx, u.ID, a, b); err != ErrProjectDepth {
+				t.Fatalf("move a full tree a level down: %v", err)
+			}
+			if p, err := ps.Move(ctx, u.ID, l3, ""); err != nil || p.ParentID != "" {
+				t.Fatalf("move to the top = %+v, %v", p, err)
+			}
+			parent(l4, l3)
+
+			// Dissolving moves all that is in it up a level.
+			s := &Session{OwnerID: u.ID, Name: "s", Agent: "claude", PVCSize: "1Gi", State: StateRunning, ProjectID: l4}
+			if err := st.Sessions().Create(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			c := &Chat{OwnerID: u.ID, Name: "c", ProjectID: l4}
+			if err := st.Chats().Create(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			if err := ps.Delete(ctx, u.ID, l4); err != nil {
+				t.Fatal(err)
+			}
+			parent(l5, l3)
+			gs, _ := st.Sessions().Get(ctx, s.ID)
+			gc, _ := st.Chats().Get(ctx, c.ID)
+			if gs.ProjectID != l3 || gc.ProjectID != l3 {
+				t.Fatalf("moved up to %q and %q, want %q", gs.ProjectID, gc.ProjectID, l3)
+			}
+			// Not onto a taken name, and then nothing has changed.
+			add("Backend", "")
+			if err := ps.Delete(ctx, u.ID, a); err != ErrConflict {
+				t.Fatalf("dissolve onto a taken name: %v", err)
+			}
+			parent(aBack, a)
+		})
+	}
+}

@@ -13,21 +13,27 @@ import (
 )
 
 // Projects: folders for the owner's sessions and chats
-// (docs/design/projects.md). A session or chat is in at most one; deleting
-// a project leaves them where they are, without one.
+// (docs/design/projects.md). A session or chat is in at most one, and so is
+// a project; deleting a project moves what is in it up a level.
 
 // MaxProjectName is the longest project name, in characters (as for chats).
 const MaxProjectName = MaxChatName
 
 // ProjectView is the API shape of a project.
 type ProjectView struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// ParentID is the project this one is in; null at the top level.
+	ParentID  *string   `json:"parent_id"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 func projectView(p *store.Project) *ProjectView {
-	return &ProjectView{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt}
+	v := &ProjectView{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt}
+	if p.ParentID != "" {
+		v.ParentID = &p.ParentID
+	}
+	return v
 }
 
 func cleanProjectName(name string) (string, error) {
@@ -39,8 +45,13 @@ func cleanProjectName(name string) (string, error) {
 }
 
 func projectConflict(err error, name string) error {
-	if errors.Is(err, store.ErrConflict) {
+	switch {
+	case errors.Is(err, store.ErrConflict):
 		return &ValidationError{"you already have a project called " + name}
+	case errors.Is(err, store.ErrProjectCycle):
+		return &ValidationError{"a project cannot go into itself or a project inside it"}
+	case errors.Is(err, store.ErrProjectDepth):
+		return &ValidationError{fmt.Sprintf("projects go up to %d levels deep", store.MaxProjectDepth)}
 	}
 	return err
 }
@@ -58,14 +69,22 @@ func (s *Service) ListProjects(ctx context.Context, owner *store.User) ([]*Proje
 	return out, nil
 }
 
-// CreateProject creates a project. Names are unique per owner, whatever
-// their case.
+// CreateProject creates a project at the top level.
 func (s *Service) CreateProject(ctx context.Context, owner *store.User, name string) (*ProjectView, error) {
+	return s.CreateProjectIn(ctx, owner, "", name)
+}
+
+// CreateProjectIn creates a project inside another ("" is the top level).
+// Names are unique among the projects of one parent, whatever their case.
+func (s *Service) CreateProjectIn(ctx context.Context, owner *store.User, parentID, name string) (*ProjectView, error) {
 	name, err := cleanProjectName(name)
 	if err != nil {
 		return nil, err
 	}
-	p := &store.Project{OwnerID: owner.ID, Name: name}
+	if parentID, err = s.checkProject(ctx, owner.ID, parentID); err != nil {
+		return nil, err
+	}
+	p := &store.Project{OwnerID: owner.ID, ParentID: parentID, Name: name}
 	if err := s.Store.Projects().Create(ctx, p); err != nil {
 		return nil, projectConflict(err, name)
 	}
@@ -85,19 +104,50 @@ func (s *Service) RenameProject(ctx context.Context, owner *store.User, id, name
 	return s.projectChanged(owner, p), nil
 }
 
-// DeleteProject dissolves a project. Its sessions and chats stay, without a
-// project: the store clears their project_id, and the event tells clients
-// to do the same in what they hold (there is no event per session or chat).
+// MoveProject puts a project, with all that is in it, into another one (""
+// is the top level).
+func (s *Service) MoveProject(ctx context.Context, owner *store.User, id, parentID string) (*ProjectView, error) {
+	cur, err := s.Store.Projects().Get(ctx, owner.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	if parentID, err = s.checkProject(ctx, owner.ID, parentID); err != nil {
+		return nil, err
+	}
+	p, err := s.Store.Projects().Move(ctx, owner.ID, cur.ID, parentID)
+	if err != nil {
+		return nil, projectConflict(s.projectErr(ctx, owner.ID, parentID, err), cur.Name+" there")
+	}
+	return s.projectChanged(owner, p), nil
+}
+
+// DeleteProject dissolves a project. What is in it moves to its parent, or
+// out of any project at the top level: the store updates the sessions and
+// chats, and the event tells clients to do the same in what they hold
+// (there is no event per session or chat).
 func (s *Service) DeleteProject(ctx context.Context, owner *store.User, id string) error {
 	p, err := s.Store.Projects().Get(ctx, owner.ID, id)
 	if err != nil {
 		return err
 	}
-	if err := s.Store.Projects().Delete(ctx, owner.ID, p.ID); err != nil {
+	all, err := s.Store.Projects().List(ctx, owner.ID)
+	if err != nil {
 		return err
 	}
+	if err := s.Store.Projects().Delete(ctx, owner.ID, p.ID); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return &ValidationError{"a project in " + p.Name + " has the same name as one next to " + p.Name + "; rename one of them first"}
+		}
+		return err
+	}
+	for _, c := range all {
+		if c.ParentID == p.ID {
+			c.ParentID = p.ParentID
+			s.projectChanged(owner, c)
+		}
+	}
 	if s.Broker != nil {
-		s.Broker.Publish(owner.ID, Event{Type: "project", ID: p.ID})
+		s.Broker.Publish(owner.ID, Event{Type: "project", ID: p.ID, ParentID: p.ParentID})
 	}
 	return nil
 }

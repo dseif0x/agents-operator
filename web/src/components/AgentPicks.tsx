@@ -22,7 +22,7 @@ export function AgentPicks(props: {
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
   const shown = props.sessions.filter((s) => !query || `${s.name} ${s.handle} ${s.agent}`.toLowerCase().includes(query));
-  const groups = projects?.length ? groupByProject(shown, projects, props.first) : [{ project: null, items: shown }];
+  const groups = projects?.length ? groupByProject(shown, projects, props.first) : [{ project: null, label: "", items: shown }];
   const set = (ids: string[], on: boolean) => props.onChange(on ? [...props.value, ...ids.filter((id) => !props.value.includes(id))] : props.value.filter((id) => !ids.includes(id)));
   return (
     <div class="member-picks">
@@ -34,7 +34,7 @@ export function AgentPicks(props: {
         <>
           {projects?.length ? (
             <GroupBox
-              label={(props.allLabel ?? ((n) => `${n} · all`))(g.project?.name ?? "No project")}
+              label={(props.allLabel ?? ((n) => `${n} · all`))(g.label)}
               ids={g.items.map((s) => s.id)}
               value={props.value}
               onChange={(on) => set(g.items.map((s) => s.id), on)}

@@ -131,13 +131,13 @@ export function Chats(props: { user: User; onLogout: () => void; chatId?: string
     [],
   );
 
-  // A dissolved project: its chats and agents have none any more.
+  // A dissolved project: its chats and agents are in its parent now.
   useEffect(
     () =>
-      subscribeProjects((id, p) => {
+      subscribeProjects((id, p, movedTo) => {
         if (p) return;
-        setChats((cur) => cur && cur.map((c) => (c.project_id === id ? { ...c, project_id: null } : c)));
-        setSessions((cur) => cur.map((s) => (s.project_id === id ? { ...s, project_id: null } : s)));
+        setChats((cur) => cur && cur.map((c) => (c.project_id === id ? { ...c, project_id: movedTo } : c)));
+        setSessions((cur) => cur.map((s) => (s.project_id === id ? { ...s, project_id: movedTo } : s)));
       }),
     [],
   );
@@ -956,7 +956,7 @@ function ChatInfo(props: { chat: Chat; sessions: Session[]; onChanged: (c: Chat)
           <select value={add} onChange={(e) => setAdd((e.target as HTMLSelectElement).value)} style="flex:1">
             <option value="">Add an agent…</option>
             {projects?.length
-              ? groupByProject(candidates, projects, chat.project_id ?? "").map((g) => <optgroup label={g.project?.name ?? "No project"}>{g.items.map(option)}</optgroup>)
+              ? groupByProject(candidates, projects, chat.project_id ?? "").map((g) => <optgroup label={g.label}>{g.items.map(option)}</optgroup>)
               : candidates.map(option)}
           </select>
           <button

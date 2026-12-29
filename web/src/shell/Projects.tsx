@@ -3,7 +3,7 @@
 // its own (/projects), since / on a phone shows only the sidebar.
 import type { Chat, Project, Session } from "../api";
 import { Link } from "../router";
-import { newProjectPrompt } from "../projects";
+import { newProjectPrompt, projectLabel } from "../projects";
 import { Avatar } from "./Avatar";
 import { Icon } from "./icons";
 import { agentLine, agentStatus, lastActive, needsYou } from "./format";
@@ -50,7 +50,7 @@ export function ProjectsPage({ sessions, chats, projects }: { sessions: Session[
             <section class="pj-card">
               <div class="pj-card-head">
                 <Icon name="folder" size={16} />
-                <b class="pj-name">{project?.name ?? "No project"}</b>
+                <b class="pj-name">{project ? projectLabel(project, projects) : "No project"}</b>
                 {waiting.length > 0 && <span class="pj-needs">{waiting.length} need you</span>}
               </div>
               <div class="pj-meta">

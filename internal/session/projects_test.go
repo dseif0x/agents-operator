@@ -302,3 +302,45 @@ func TestProjectGoneMeanwhile(t *testing.T) {
 		t.Fatalf("move a session gone meanwhile = %v", err)
 	}
 }
+
+func TestNestedProjects(t *testing.T) {
+	svc, _, u := newService(t)
+	ctx := context.Background()
+	var ve *ValidationError
+	top, err := svc.CreateProject(ctx, u, "Client")
+	if err != nil || top.ParentID != nil {
+		t.Fatalf("top = %+v, %v", top, err)
+	}
+	mid, err := svc.CreateProjectIn(ctx, u, top.ID, "Backend")
+	if err != nil || mid.ParentID == nil || *mid.ParentID != top.ID {
+		t.Fatalf("mid = %+v, %v", mid, err)
+	}
+	low, err := svc.CreateProjectIn(ctx, u, mid.ID, "API")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateProjectIn(ctx, u, store.NewID(), "x"); !errors.As(err, &ve) {
+		t.Fatalf("create in a missing project = %v", err)
+	}
+	if _, err := svc.MoveProject(ctx, u, top.ID, low.ID); !errors.As(err, &ve) {
+		t.Fatalf("move into itself = %v", err)
+	}
+	if _, err := svc.MoveProject(ctx, u, store.NewID(), ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("move a missing project = %v", err)
+	}
+
+	events, stop := svc.Broker.Subscribe(u.ID)
+	defer stop()
+	if err := svc.DeleteProject(ctx, u, mid.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ev := <-events; ev.ID != low.ID || ev.Project == nil || ev.Project.ParentID == nil || *ev.Project.ParentID != top.ID {
+		t.Fatalf("the project inside: %+v", ev)
+	}
+	if ev := <-events; ev.ID != mid.ID || ev.Project != nil || ev.ParentID != top.ID {
+		t.Fatalf("the dissolved one: %+v", ev)
+	}
+	if p, err := svc.MoveProject(ctx, u, low.ID, ""); err != nil || p.ParentID != nil {
+		t.Fatalf("move to the top = %+v, %v", p, err)
+	}
+}
