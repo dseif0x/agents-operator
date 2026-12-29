@@ -506,6 +506,13 @@ func TestUpdate(t *testing.T) {
 	if err != nil || up.K8sAccess != store.K8sAccessNamespace || strings.Join(up.K8sNamespaces, ",") != "dev,staging" {
 		t.Fatalf("namespace access = %+v, %v", up, err)
 	}
+	up, err = svc.Update(ctx, u, sess.ID, CreateRequest{Name: "sa", K8sAccess: store.K8sAccessNamespaceOnly, K8sNamespaces: []string{"dev"}})
+	if err != nil || up.K8sAccess != store.K8sAccessNamespaceOnly || strings.Join(up.K8sNamespaces, ",") != "dev" {
+		t.Fatalf("namespace-only access = %+v, %v", up, err)
+	}
+	if _, err := svc.Update(ctx, u, sess.ID, CreateRequest{Name: "sa", K8sAccess: store.K8sAccessNamespaceOnly}); err == nil {
+		t.Fatal("namespace-only access accepted without a namespace")
+	}
 	// Off clears the list.
 	if up, err := svc.Update(ctx, u, sess.ID, CreateRequest{Name: "sa", K8sNamespaces: []string{"dev"}}); err != nil || up.K8sAccess != store.K8sAccessOff || len(up.K8sNamespaces) != 0 {
 		t.Fatalf("off = %+v, %v", up, err)

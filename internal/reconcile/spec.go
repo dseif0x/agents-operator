@@ -498,7 +498,7 @@ func BuildPod(s *store.Session, cfg Config) *corev1.Pod {
 	case store.K8sAccessReadOnly:
 		pod.Spec.ServiceAccountName = cfg.ServiceAccount
 		pod.Spec.AutomountServiceAccountToken = ptr.To(true)
-	case store.K8sAccessNamespace:
+	case store.K8sAccessNamespace, store.K8sAccessNamespaceOnly:
 		pod.Spec.ServiceAccountName = SessionAccountName(s.ID)
 		pod.Spec.AutomountServiceAccountToken = ptr.To(true)
 	case store.K8sAccessSandbox:
@@ -542,9 +542,9 @@ func effectiveAccess(s *store.Session, cfg Config) (string, []string) {
 		if cfg.ServiceAccount != "" {
 			return store.K8sAccessReadOnly, nil
 		}
-	case store.K8sAccessNamespace:
+	case store.K8sAccessNamespace, store.K8sAccessNamespaceOnly:
 		if cfg.NamespaceWrite && len(s.K8sNamespaces) > 0 {
-			return store.K8sAccessNamespace, s.K8sNamespaces
+			return s.K8sAccess, s.K8sNamespaces
 		}
 	case store.K8sAccessSandbox:
 		if cfg.Sandbox.Enabled {

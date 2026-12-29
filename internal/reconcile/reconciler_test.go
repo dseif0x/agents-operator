@@ -426,6 +426,46 @@ func (h *harness) serviceAccount(id string) *corev1.ServiceAccount {
 	return sa
 }
 
+// Namespace-only mode: the account and the write bindings, and no read
+// binding anywhere; switching from namespace mode takes the read one away.
+func TestNamespaceOnlyAccess(t *testing.T) {
+	h := accessHarness(t)
+	s := &store.Session{OwnerID: "u1", Name: "only", Agent: "claude", State: store.StateCreating, PVCSize: "5Gi",
+		K8sAccess: store.K8sAccessNamespace, K8sNamespaces: []string{"dev"}}
+	if err := h.st.Sessions().Create(h.ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	h.converge(s.ID)
+	if got, want := h.roleBindings(s.ID), map[string]string{h.ns: "view", "dev": "edit"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("namespace mode bindings = %v, want %v", got, want)
+	}
+	edited := *h.session(s.ID)
+	edited.K8sAccess = store.K8sAccessNamespaceOnly
+	if _, err := h.st.Sessions().Update(h.ctx, &edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.r.ensureAccess(h.ctx, h.session(s.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := h.roleBindings(s.ID), map[string]string{"dev": "edit"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("namespace-only bindings = %v, want %v", got, want)
+	}
+	if h.serviceAccount(s.ID) == nil {
+		t.Fatal("namespace-only mode without a service account")
+	}
+	if _, err := h.cs.RbacV1().ClusterRoleBindings().Get(h.ctx, ObjectName(s.ID), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatal("cluster-wide read binding in namespace-only mode")
+	}
+	// The same with cluster-wide read on the hub: still none.
+	h.r.cfg.ClusterWideRead = true
+	if err := h.r.ensureAccess(h.ctx, h.session(s.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.cs.RbacV1().ClusterRoleBindings().Get(h.ctx, ObjectName(s.ID), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatal("cluster-wide read binding in namespace-only mode with clusterWide")
+	}
+}
+
 func TestNamespaceAccessLifecycle(t *testing.T) {
 	h := accessHarness(t)
 	s := &store.Session{OwnerID: "u1", Name: "ns", Agent: "claude", State: store.StateCreating, PVCSize: "5Gi",

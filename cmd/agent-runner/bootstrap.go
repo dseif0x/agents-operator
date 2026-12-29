@@ -97,9 +97,9 @@ func hasServiceAccount() bool {
 }
 
 // k8sWriteNamespaces lists the namespaces the hub gave this session write
-// access in (K8S_NAMESPACES, set in namespace mode).
+// access in (K8S_NAMESPACES, set in namespace and namespace-only mode).
 func k8sWriteNamespaces() []string {
-	if os.Getenv(runner.EnvK8sAccess) != "namespace" {
+	if mode := os.Getenv(runner.EnvK8sAccess); mode != "namespace" && mode != "namespace-only" {
 		return nil
 	}
 	var out []string
@@ -289,6 +289,8 @@ func (w *Workspace) writeAgentsFile(repos []store.Repo) error {
 		b.WriteString(sandboxNotes())
 	case !hasServiceAccount():
 		b.WriteString("- This pod has no Kubernetes credentials; `kubectl` is installed but cannot reach a cluster. The session's owner can turn on Kubernetes access in the session settings.\n")
+	case len(namespaces) > 0 && os.Getenv(runner.EnvK8sAccess) == "namespace-only":
+		b.WriteString("- This pod carries a Kubernetes ServiceAccount that works only in the namespace(s) " + joinCode(namespaces) + ": there it has the `edit` role (create, change and delete workloads, read Secrets, exec into pods). It sees nothing else: other namespaces, nodes and anything cluster-scoped are denied, also for reading, so `kubectl get ... -A` and `kubectl get nodes` fail. Always pass `-n <namespace>`. It cannot change RBAC, quotas or the namespace itself; say so rather than retrying when a command is denied.\n")
 	case len(namespaces) > 0:
 		b.WriteString("- This pod carries a Kubernetes ServiceAccount with write access (the `edit` role: create, change and delete workloads, read Secrets, exec into pods) in the namespace(s) " + joinCode(namespaces) + ", and read-only access elsewhere (`kubectl get`, `describe`, `logs`, `top`; no Secrets, no changes). Always pass `-n <namespace>` for writes. It cannot change RBAC, namespaces or cluster-scoped objects; say so rather than retrying when a command is denied.\n")
 	default:

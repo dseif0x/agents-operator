@@ -189,7 +189,8 @@ type CreateRequest struct {
 	// body is the agent's prompt) the session starts with --agent.
 	AgentDefinition string `json:"agent_definition"`
 	// K8sAccess is what kubectl in the pod may do: "off" (default), "readonly"
-	// (the chart's read-only runner ServiceAccount) or "namespace" (read-only
+	// (the chart's read-only runner ServiceAccount), "namespace-only" (write
+	// access in K8sNamespaces and nothing else) or "namespace" (read-only
 	// plus write access in K8sNamespaces). Refused when the hub is not set
 	// up for the mode.
 	K8sAccess     string   `json:"k8s_access"`
@@ -234,7 +235,7 @@ func (s *Service) validateK8sAccess(req *CreateRequest) error {
 		}
 		req.K8sNamespaces = nil
 		return nil
-	case store.K8sAccessReadOnly, store.K8sAccessNamespace:
+	case store.K8sAccessReadOnly, store.K8sAccessNamespace, store.K8sAccessNamespaceOnly:
 		if s.Defaults.ServiceAccount == "" {
 			return &ValidationError{"no runner service account is configured (chart value runner.serviceAccount.enabled)"}
 		}

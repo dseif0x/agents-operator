@@ -58,6 +58,10 @@ const (
 	K8sAccessOff       = "off"
 	K8sAccessReadOnly  = "readonly"
 	K8sAccessNamespace = "namespace"
+	// K8sAccessNamespaceOnly is namespace mode without the read access to
+	// the rest of the cluster: the session sees and changes only the
+	// namespaces it lists.
+	K8sAccessNamespaceOnly = "namespace-only"
 	// K8sAccessSandbox gives the session a virtual cluster (vcluster) of its
 	// own, in a host namespace created for it, and only that cluster's
 	// kubeconfig: the agent is cluster-admin there and has no host access.
@@ -65,7 +69,13 @@ const (
 )
 
 // K8sAccessModes lists every mode, for validation.
-var K8sAccessModes = []string{K8sAccessOff, K8sAccessReadOnly, K8sAccessNamespace, K8sAccessSandbox}
+var K8sAccessModes = []string{K8sAccessOff, K8sAccessReadOnly, K8sAccessNamespace, K8sAccessNamespaceOnly, K8sAccessSandbox}
+
+// K8sAccessPerNamespace reports whether the mode gives the session an
+// account of its own with write access in listed namespaces.
+func K8sAccessPerNamespace(mode string) bool {
+	return mode == K8sAccessNamespace || mode == K8sAccessNamespaceOnly
+}
 
 // User is a login account.
 type User struct {
@@ -211,7 +221,8 @@ type Session struct {
 	// K8sAccess is what the pod may do in the cluster: K8sAccessOff (no
 	// identity), K8sAccessReadOnly (the chart's read-only runner
 	// ServiceAccount) or K8sAccessNamespace (an account of its own, read-only
-	// like the shared one plus write access in K8sNamespaces) or
+	// like the shared one plus write access in K8sNamespaces),
+	// K8sAccessNamespaceOnly (the same account without the read access) or
 	// K8sAccessSandbox (a vcluster of its own, see reconcile/sandbox.go).
 	K8sAccess     string
 	K8sNamespaces []string

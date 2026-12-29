@@ -16,7 +16,10 @@ import (
 	"github.com/dseif0x/agents-operator/internal/store"
 )
 
-// Kubernetes access in "namespace" mode. A session in that mode gets an
+// Kubernetes access in "namespace" and "namespace-only" mode. A session in
+// namespace-only mode gets the account and the write bindings below and no
+// read binding: it sees nothing outside its namespaces. A session in
+// namespace mode gets an
 // account of its own (the shared read-only one would hand every session the
 // same rights): a ServiceAccount in the hub namespace, bound to the read
 // ClusterRole like the shared account (in the hub namespace or cluster-wide,
@@ -75,7 +78,7 @@ func (e *accessError) Error() string { return e.msg }
 // Sessions not in namespace mode get theirs removed, which covers an edit
 // that switched the mode while the session was stopped.
 func (r *Reconciler) ensureAccess(ctx context.Context, sess *store.Session) error {
-	if sess.K8sAccess != store.K8sAccessNamespace {
+	if !store.K8sAccessPerNamespace(sess.K8sAccess) {
 		return r.removeAccess(ctx, sess.ID)
 	}
 	if !r.cfg.NamespaceWrite {
@@ -91,9 +94,16 @@ func (r *Reconciler) ensureAccess(ctx context.Context, sess *store.Session) erro
 		return wrapAccess("read service account", err)
 	}
 
-	// Read access, in the hub namespace or cluster-wide.
+	// Read access, in the hub namespace or cluster-wide; none at all in
+	// namespace-only mode, where bindings left from another mode go (the
+	// hub-namespace one further down, with the namespaces no longer kept).
 	keep := map[string]bool{}
-	if r.cfg.ClusterWideRead {
+	only := sess.K8sAccess == store.K8sAccessNamespaceOnly
+	if only {
+		if err := r.deleteClusterRoleBinding(ctx, ObjectName(sess.ID)); err != nil {
+			return err
+		}
+	} else if r.cfg.ClusterWideRead {
 		if err := r.ensureClusterRoleBinding(ctx, BuildClusterRoleBinding(sess, r.cfg)); err != nil {
 			return err
 		}
@@ -126,7 +136,11 @@ func (r *Reconciler) ensureAccess(ctx context.Context, sess *store.Session) erro
 			return wrapAccess("delete role binding in "+rb.Namespace, err)
 		}
 	}
-	r.event(ctx, sess, "rbac", "kubernetes access: read-only plus write in "+strings.Join(sess.K8sNamespaces, ", "))
+	what := "read-only plus write in "
+	if only {
+		what = "only "
+	}
+	r.event(ctx, sess, "rbac", "kubernetes access: "+what+strings.Join(sess.K8sNamespaces, ", "))
 	return nil
 }
 
