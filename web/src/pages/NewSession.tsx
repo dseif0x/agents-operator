@@ -104,6 +104,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
   const [storageClass, setStorageClass] = useState("");
   const [cpu, setCpu] = useState("");
   const [memory, setMemory] = useState("");
+  const [memoryRequest, setMemoryRequest] = useState("");
   const [env, setEnv] = useState("");
   const [runtimeClass, setRuntimeClass] = useState("");
   const [nodeSelector, setNodeSelector] = useState("");
@@ -188,6 +189,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
         setStorageClass(s.storage_class);
         setCpu(s.resources?.limits?.cpu || "");
         setMemory(s.resources?.limits?.memory || "");
+        setMemoryRequest(s.resources?.requests?.memory || "");
         setExtended(keyValueLines(s.resources?.limits, ["cpu", "memory"]));
         setEnv(keyValueLines(s.env));
         setRuntimeClass(s.runtime_class || "");
@@ -293,8 +295,11 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
       setBusy(false);
       return;
     }
-    if (cpu || memory || Object.keys(ext.values).length) {
-      req.resources = { requests: {}, limits: { ...ext.values, cpu: cpu || undefined, memory: memory || undefined } };
+    if (cpu || memory || memoryRequest || Object.keys(ext.values).length) {
+      req.resources = {
+        requests: memoryRequest ? { memory: memoryRequest } : {},
+        limits: { ...ext.values, cpu: cpu || undefined, memory: memory || undefined },
+      };
     }
     const envMap: Record<string, string> = {};
     for (const line of env.split("\n")) {
@@ -617,6 +622,21 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
             <div>
               <label>Memory limit {range("memory") && <span class="muted">({range("memory")})</span>}</label>
               <input value={memory} onInput={(e) => setMemory((e.target as HTMLInputElement).value)} placeholder={defaults?.resources?.limits?.memory || "4Gi"} />
+            </div>
+            <div>
+              <label>
+                Memory reserved{" "}
+                {defaults?.resources?.requests?.memory && <span class="muted">(default {defaults.resources.requests.memory})</span>}
+              </label>
+              <input
+                value={memoryRequest}
+                onInput={(e) => setMemoryRequest((e.target as HTMLInputElement).value)}
+                placeholder={defaults?.resources?.requests?.memory || "512Mi"}
+              />
+              <div class="muted" style="font-size:12px;margin-top:3px">
+                What the session really uses, e.g. 6Gi: the pod only lands on a node with that much free, and a node short of memory removes pods far above
+                their reservation first. Never more than the limit.
+              </div>
             </div>
             <div>
               <label>Runner image tag</label>

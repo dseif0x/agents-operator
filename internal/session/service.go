@@ -303,6 +303,9 @@ var (
 	labelValRE  = regexp.MustCompile(`^([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?$`)
 )
 
+// minMemory is the least memory a session may ask for.
+var minMemory = resource.MustParse("64Mi")
+
 // extendedResourceRE matches Kubernetes extended resource names: a
 // domain-qualified name (nvidia.com/gpu, example.com/fpga-1) or hugepages.
 var extendedResourceRE = regexp.MustCompile(`^(hugepages-[A-Za-z0-9]+|([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)+[a-z0-9]([-a-z0-9]*[a-z0-9])?/[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)$`)
@@ -467,6 +470,16 @@ func (s *Service) validate(req *CreateRequest) ([]store.Repo, error) {
 			if _, err := resource.ParseQuantity(q); err != nil {
 				return nil, &ValidationError{"invalid resource quantity " + q}
 			}
+		}
+	}
+	// A memory amount without a unit is bytes: "16" meant as 16Gi gives a
+	// pod that cannot start, with an error that names something else.
+	for _, q := range []string{req.Resources.Requests.Memory, req.Resources.Limits.Memory} {
+		if q == "" {
+			continue
+		}
+		if v := resource.MustParse(q); v.Cmp(minMemory) < 0 {
+			return nil, &ValidationError{"memory " + q + " is less than 64Mi; write a unit, for example " + q + "Gi"}
 		}
 	}
 	if len(req.Resources.Requests.Extended) > 0 {
