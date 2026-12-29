@@ -110,7 +110,8 @@ the running turn right away (`Session.Deliver`: Claude Code reads it at its
 next step, Codex via `turn/steer`); the runner then reports
 `inputs_joined` so the hub gives the input that turn. Only CLIs without
 steering (ACP) and inputs behind others already queued wait in the FIFO
-for the next turn. A routine run that joined someone else's turn and
+for the next turn, and so does a routine run that asks for a fresh
+conversation (`routines.md`). A routine run that joined someone else's turn and
 reports "no update" does not fold that turn or silence its notification.
 
 Owner messages are stored in the hub first (`conversation_inputs`, state

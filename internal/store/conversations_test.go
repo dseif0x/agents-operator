@@ -119,10 +119,20 @@ func exerciseConversations(t *testing.T, st Store) {
 	if _, err := c.UpdateInput(ctx, s.ID, in.ID, "late"); err != ErrConflict {
 		t.Fatalf("edit after send err = %v", err)
 	}
+	fresh := &ConvInput{SessionID: s.ID, Text: "run", Source: "routine", Fresh: true}
+	if err := c.AddInput(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if q, _ := c.QueuedInputs(ctx, s.ID); len(q) != 1 || !q[0].Fresh {
+		t.Fatalf("queued = %+v", q)
+	}
+	if _, err := c.SetInputState(ctx, s.ID, fresh.ID, InputSent); err != nil {
+		t.Fatal(err)
+	}
 	if q, _ := c.QueuedInputs(ctx, s.ID); len(q) != 0 {
 		t.Fatalf("still queued: %+v", q)
 	}
-	if g, err := c.GetInput(ctx, s.ID, in.ID); err != nil || g.State != InputSent || g.SentAt == nil {
+	if g, err := c.GetInput(ctx, s.ID, in.ID); err != nil || g.Fresh || g.State != InputSent || g.SentAt == nil {
 		t.Fatalf("sent input = %+v, %v", g, err)
 	}
 	// Deleting the session takes its conversation with it.

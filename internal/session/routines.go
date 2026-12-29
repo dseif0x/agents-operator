@@ -49,6 +49,9 @@ type RoutineInput struct {
 	// window (docs/PLUGINS.md).
 	PluginID     *string `json:"plugin_id"`
 	BatchSeconds *int    `json:"batch_seconds"`
+	// Fresh: each run starts in a new conversation of the agent's CLI
+	// (agent routines only).
+	Fresh *bool `json:"fresh"`
 }
 
 // WebhookFilter is a field of the webhook's JSON body that must have a
@@ -75,6 +78,7 @@ type RoutineView struct {
 	PluginID     string `json:"plugin_id,omitempty"`
 	PluginName   string `json:"plugin_name,omitempty"`
 	BatchSeconds int    `json:"batch_seconds,omitempty"`
+	Fresh        bool   `json:"fresh,omitempty"`
 	// WebhookPath is where the webhook is posted (relative to the hub).
 	WebhookPath string `json:"webhook_path,omitempty"`
 	// Secret is only set right after it was made.
@@ -106,7 +110,7 @@ func runView(r *store.RoutineRun) *RunView {
 
 func (s *Service) routineView(ctx context.Context, r *store.Routine) RoutineView {
 	v := RoutineView{ID: r.ID, SessionID: r.SessionID, ChatID: r.ChatID, Name: r.Name, Instruction: r.Instruction, Trigger: r.Trigger, Enabled: r.Enabled,
-		EventType: r.EventType, NextRunAt: r.NextRunAt, LastRunAt: r.LastRunAt, CreatedAt: r.CreatedAt, HasSecret: r.WebhookSecret != ""}
+		EventType: r.EventType, NextRunAt: r.NextRunAt, LastRunAt: r.LastRunAt, CreatedAt: r.CreatedAt, HasSecret: r.WebhookSecret != "", Fresh: r.Fresh}
 	if r.Trigger == store.TriggerSchedule {
 		var sc routine.Schedule
 		if json.Unmarshal(r.Schedule, &sc) == nil {
@@ -192,6 +196,12 @@ func (s *Service) applyRoutine(ctx context.Context, owner *store.User, r *store.
 	}
 	if in.EventType != nil {
 		r.EventType = strings.TrimSpace(*in.EventType)
+	}
+	if in.Fresh != nil {
+		r.Fresh = *in.Fresh
+	}
+	if r.Fresh && r.SessionID == "" {
+		return &ValidationError{"only an agent's routine can start each run in a fresh conversation"}
 	}
 	if r.Name == "" || len(r.Name) > MaxRoutineName {
 		return &ValidationError{fmt.Sprintf("a routine needs a name of up to %d characters", MaxRoutineName)}
@@ -482,8 +492,12 @@ func (s *Service) fireRoutine(ctx context.Context, r *store.Routine, source stri
 		if sess.Interface != store.InterfaceConversation {
 			return fail(errors.New("the agent runs in a terminal, not as a conversation"))
 		}
-		extra := map[string]any{"routine": map[string]any{"id": r.ID, "name": r.Name, "run": run.ID, "source": source, "instruction": r.Instruction, "event": eventType}}
-		in, err := s.queueInput(ctx, owner.ID, sess, text, convo.SourceRoutine, nil, extra)
+		marker := map[string]any{"id": r.ID, "name": r.Name, "run": run.ID, "source": source, "instruction": r.Instruction, "event": eventType}
+		if r.Fresh {
+			marker["fresh"] = true
+		}
+		extra := map[string]any{"routine": marker}
+		in, err := s.queueInput(ctx, owner.ID, sess, text, convo.SourceRoutine, nil, extra, r.Fresh)
 		if err != nil {
 			return fail(err)
 		}

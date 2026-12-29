@@ -465,6 +465,9 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
   const [filters, setFilters] = useState(routine?.filters ?? []);
   const [pluginId, setPluginId] = useState(routine?.plugin_id ?? "");
   const [batch, setBatch] = useState(routine?.batch_seconds ?? 0);
+  const [fresh, setFresh] = useState(routine?.fresh ?? false);
+  // The Routines page opens an existing routine without a target.
+  const forAgent = Boolean(routine ? routine.session_id : target.session_id);
   const [plugins, setPlugins] = useState<Plugin[] | null>(null);
   const [secret, setSecret] = useState(routine?.secret ?? "");
   const [saved, setSaved] = useState<Routine | null>(routine);
@@ -506,6 +509,7 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
       body.plugin_id = pluginId;
       body.batch_seconds = batch;
     }
+    if (forAgent) body.fresh = fresh;
     try {
       const r = saved ? await api.updateRoutine(saved.id, body) : await api.createRoutine({ ...body, ...target });
       setSaved(r);
@@ -617,6 +621,20 @@ export function RoutineEditor({ routine, target, onDone }: { routine: Routine | 
           <div class="rt-hint">Taken from the X-GitHub-Event / X-Event-Type header or the body's type, event or action field. Empty: any.</div>
           <FiltersEditor filters={filters} onChange={setFilters} pathPlaceholder="ref" valuePlaceholder="refs/heads/main" />
         </div>
+      )}
+      {forAgent && (
+        <>
+          <div class="checkbox" style={{ marginTop: 12 }}>
+            <input id="rt-fresh" type="checkbox" checked={fresh} onChange={(e) => setFresh((e.target as HTMLInputElement).checked)} />
+            <label for="rt-fresh" style="margin:0;color:inherit">
+              Start each run in a fresh conversation
+            </label>
+          </div>
+          <div class="rt-hint">
+            The agent then remembers nothing of what came before, except its memories and files, and a run costs fewer tokens. What you write later
+            continues in the new conversation. The chat keeps its messages.
+          </div>
+        </>
       )}
       <div class="rt-actions">
         <button class="sh-btn primary small" disabled={busy || !name.trim() || !instruction.trim() || (trigger === "plugin" && !pluginId)} onClick={save}>

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,9 @@ type Pending struct {
 	// Claim is set for inputs queued in the hub: the session asks the hub
 	// before sending them, so an edit or cancel there wins.
 	Claim bool
+	// Fresh: the turn starts in a new CLI conversation (a routine that wants
+	// no history). It is never steered into a running turn.
+	Fresh bool
 	// OnSent runs once the agent took the input.
 	OnSent func()
 }
@@ -80,7 +84,27 @@ type Session struct {
 	memVer   string // of memories
 	memSent  string // the version the agent has
 	model    string // the model in use, as the CLI names it
+
+	// blank: the CLI process has a new conversation without a turn so far.
+	blank bool
+	// renew: the CLI runs (or is to start) without the kept conversation,
+	// for a fresh input whose turn has not begun. Until then the state file
+	// keeps the old conversation: a run cancelled meanwhile loses nothing.
+	renew      bool
+	newRef     string // the new conversation's id while renew is set
+	background int    // how much the agent runs in the background
+	// backgroundEnd is when the last of it ended.
+	backgroundEnd time.Time
 }
+
+// backgroundSettle is how long a fresh run waits after background work
+// ended: the CLI then goes on with a turn of its own, which shows only with
+// the model's first output.
+var backgroundSettle = 15 * time.Second
+
+// errStartOver ends runOnce to start the CLI again at once, with or without
+// the kept conversation (renew).
+var errStartOver = errors.New("the agent CLI starts over for the next input")
 
 // keepAliveEvery is how often KeepAlive is called during a turn.
 var keepAliveEvery = time.Minute
@@ -166,7 +190,8 @@ func (s *Session) SendNow(ctx context.Context, id string) {
 	if !found {
 		return
 	}
-	if d == nil || turn == "" || turn == "pending" {
+	if d == nil || turn == "" || turn == "pending" || p.Fresh {
+		// Idle, or a fresh run: it goes first once the turn has ended.
 		s.mu.Lock()
 		s.queue = append([]Pending{p}, s.queue...)
 		s.mu.Unlock()
@@ -296,8 +321,9 @@ func (s *Session) deliver(ctx context.Context, p Pending) {
 		return
 	}
 	d, turn := s.driver, s.turn
-	if d == nil || turn == "" || turn == "pending" || len(s.queue) > 0 {
-		// idle (dispatch sends it at once) or others are waiting: keep the order
+	if d == nil || turn == "" || turn == "pending" || p.Fresh || s.othersWait() {
+		// idle (dispatch sends it at once), others are waiting (keep the
+		// order), or a fresh run, which begins a turn of its own
 		s.mu.Unlock()
 		s.Enqueue(p)
 		return
@@ -341,6 +367,13 @@ func (s *Session) deliver(ctx context.Context, p Pending) {
 	if p.OnSent != nil {
 		go p.OnSent()
 	}
+}
+
+// othersWait reports whether inputs wait that go before a new one. Fresh
+// runs do not count: they wait for the turn's end, and a message for the
+// running turn must not land in their new conversation. s.mu is held.
+func (s *Session) othersWait() bool {
+	return slices.ContainsFunc(s.queue, func(p Pending) bool { return !p.Fresh })
 }
 
 // TurnRoutine is the routine run the running turn works on: the latest
@@ -458,6 +491,9 @@ func (s *Session) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, errStartOver) {
+			continue
+		}
 		if err != nil {
 			s.Log.Warn("agent CLI stopped", "err", err)
 		}
@@ -488,8 +524,15 @@ func (s *Session) runOnce(ctx context.Context) error {
 		st.Adopted = true
 		s.save(st)
 	}
+	ref := st.Ref
+	s.mu.Lock()
+	if s.renew {
+		ref = ""
+	}
+	s.newRef, s.background, s.backgroundEnd = "", 0, time.Time{}
+	s.mu.Unlock()
 	d := s.New(st.Model)
-	if err := d.Start(ctx, st.Ref); err != nil {
+	if err := d.Start(ctx, ref); err != nil {
 		s.mu.Lock()
 		s.startErr = err.Error()
 		s.setActivity(runner.ActivityError, "the agent CLI does not start: "+err.Error(), "")
@@ -500,7 +543,7 @@ func (s *Session) runOnce(ctx context.Context) error {
 	s.mu.Lock()
 	s.memSent = "" // a new CLI process gets the memories again
 	s.prefix = randKey() + "-"
-	s.driver, s.running = d, true
+	s.driver, s.running, s.blank = d, true, ref == ""
 	hadErr := s.startErr != ""
 	s.setActivity(runner.ActivityWaitingInput, "", s.lastText)
 	s.mu.Unlock()
@@ -550,22 +593,67 @@ func (s *Session) runOnce(ctx context.Context) error {
 			}
 			return err
 		case <-s.wake:
-			s.dispatch(ctx, d)
+			if s.dispatch(ctx, d) {
+				return s.stopIdle(d, done)
+			}
 		case <-time.After(2 * time.Second):
-			s.dispatch(ctx, d)
+			if s.dispatch(ctx, d) {
+				return s.stopIdle(d, done)
+			}
 		}
 	}
 }
 
-// dispatch sends the next input when the agent is idle.
-func (s *Session) dispatch(ctx context.Context, d Driver) {
+// stopIdle stops the CLI between turns so that it can start over.
+func (s *Session) stopIdle(d Driver, done <-chan struct{}) error {
+	s.mu.Lock()
+	s.driver, s.running = nil, false
+	s.lastAt = time.Now() // not idle: an input waits for the new process
+	s.mu.Unlock()
+	d.Close()
+	<-done
+	_ = d.Wait()
+	s.mu.Lock()
+	s.turn = ""
+	s.mu.Unlock()
+	s.kick(s.wake)
+	return errStartOver
+}
+
+// startOver reports whether the CLI has to start over before it gets p: a
+// fresh run needs a conversation without turns, any other input the kept one
+// (when the run the CLI was started over for was cancelled, or p went before
+// it). Stopping the CLI would end what the agent left running in the
+// background, so with that a fresh run continues the conversation instead.
+// s.mu is held.
+func (s *Session) startOver(p Pending) bool {
+	if p.Fresh {
+		return !s.blank && s.background == 0
+	}
+	return s.renew
+}
+
+// dispatch sends the next input when the agent is idle. It reports true,
+// with the input still queued and unclaimed, when the CLI has to start over
+// first.
+func (s *Session) dispatch(ctx context.Context, d Driver) bool {
 	for {
 		s.mu.Lock()
 		if s.turn != "" || len(s.queue) == 0 {
 			s.mu.Unlock()
-			return
+			return false
 		}
 		p := s.queue[0]
+		if p.Fresh && !s.blank && time.Since(s.backgroundEnd) < backgroundSettle {
+			s.mu.Unlock()
+			return false // the next tick looks again
+		}
+		if s.startOver(p) {
+			s.renew = p.Fresh
+			s.mu.Unlock()
+			s.Log.Info("starting the agent CLI over", "input", p.ID, "fresh", p.Fresh)
+			return true
+		}
 		s.queue = s.queue[1:]
 		s.mu.Unlock()
 		if p.Claim && s.ClaimInput != nil {
@@ -578,7 +666,7 @@ func (s *Session) dispatch(ctx context.Context, d Driver) {
 				s.mu.Lock()
 				s.queue = append([]Pending{p}, s.queue...)
 				s.mu.Unlock()
-				return
+				return false
 			}
 			if !ok {
 				s.Log.Debug("input no longer queued in the hub", "id", p.ID)
@@ -593,8 +681,18 @@ func (s *Session) dispatch(ctx context.Context, d Driver) {
 			p.Text = block + p.Text
 		}
 		s.mu.Lock()
+		if s.renew {
+			// From here on the new conversation is the kept one, whatever
+			// happens to the CLI or the runner during the turn. Adopted: a
+			// restart must not look for an earlier one and find the old.
+			st := s.load()
+			st.Ref, st.Adopted = s.newRef, true
+			s.save(st)
+			s.renew = false
+		}
 		s.turn = "pending"
 		s.current = p
+		s.current.Fresh = p.Fresh && s.blank
 		if p.OnSent != nil {
 			s.turnSent = append(s.turnSent, p.OnSent)
 		}
@@ -613,7 +711,7 @@ func (s *Session) dispatch(ctx context.Context, d Driver) {
 			}
 			s.mu.Unlock()
 		}
-		return
+		return false
 	}
 }
 
@@ -627,6 +725,8 @@ func (s *Session) handle(ev Event) {
 	switch ev.Type {
 	case EventTurnStarted:
 		s.turn = ev.Turn
+		s.blank = false
+		ev.Fresh = s.current.Fresh && slices.Contains(ev.Inputs, s.current.ID)
 		s.joined = nil
 		s.text = map[string]*strings.Builder{}
 		s.tools = map[string]string{}
@@ -701,11 +801,20 @@ func (s *Session) handle(ev Event) {
 		}
 	case EventInfo:
 		if ev.Info != nil && ev.Info.Ref != "" {
-			s.saveRef(ev.Info.Ref)
+			if s.renew {
+				s.newRef = ev.Info.Ref // kept once its first turn begins
+			} else {
+				s.saveRef(ev.Info.Ref)
+			}
 		}
 		if ev.Info != nil && ev.Info.Model != "" {
 			s.model = ev.Info.Model
 		}
+	case EventBackground:
+		if s.background > 0 && len(ev.Background) == 0 {
+			s.backgroundEnd = time.Now()
+		}
+		s.background = len(ev.Background)
 	case EventRequest:
 		if ev.Request != nil {
 			if s.requests == nil {

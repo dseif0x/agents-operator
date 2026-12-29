@@ -159,8 +159,8 @@ func (r pgConversations) AddInput(ctx context.Context, in *ConvInput) error {
 		return mapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := tx.QueryRow(ctx, `INSERT INTO conversation_inputs (id, session_id, thread, text, source, state) VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`,
-		in.ID, in.SessionID, in.Thread, in.Text, in.Source, in.State).Scan(&in.CreatedAt); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO conversation_inputs (id, session_id, thread, text, source, state, fresh) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING created_at`,
+		in.ID, in.SessionID, in.Thread, in.Text, in.Source, in.State, in.Fresh).Scan(&in.CreatedAt); err != nil {
 		return mapErr(err)
 	}
 	for i := range in.Files {
@@ -177,11 +177,11 @@ func (r pgConversations) AddInput(ctx context.Context, in *ConvInput) error {
 	return mapErr(tx.Commit(ctx))
 }
 
-const inputCols = `id, session_id, thread, text, source, state, created_at, sent_at`
+const inputCols = `id, session_id, thread, text, source, state, fresh, created_at, sent_at`
 
 func scanInput(row pgx.Row) (*ConvInput, error) {
 	var in ConvInput
-	if err := row.Scan(&in.ID, &in.SessionID, &in.Thread, &in.Text, &in.Source, &in.State, &in.CreatedAt, &in.SentAt); err != nil {
+	if err := row.Scan(&in.ID, &in.SessionID, &in.Thread, &in.Text, &in.Source, &in.State, &in.Fresh, &in.CreatedAt, &in.SentAt); err != nil {
 		return nil, mapErr(err)
 	}
 	return &in, nil

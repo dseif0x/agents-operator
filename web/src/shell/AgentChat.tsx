@@ -351,6 +351,12 @@ function RoutineMarker({ item, folded }: { item: ConvItem; folded: ConvItem[] })
         <b>{rt.name}</b>
         <span>· {src}</span>
         {item.status === "queued" && <span>· waiting</span>}
+        {item.data.extra?.fresh && <span title="The agent started this run in a new conversation: it does not know what is above">· fresh conversation</span>}
+        {rt.fresh && !item.data.extra?.fresh && item.turn && (
+          <span title="No fresh conversation: the agent still had work running in the background, or its pod started before this was available (restart it)">
+            · conversation continued
+          </span>
+        )}
         {quiet && <span>· no update</span>}
         <span>· {shortTime(item.created_at)}</span>
         <Icon name={open ? "chevronDown" : "chevronRight"} size={13} />
@@ -905,7 +911,7 @@ function Bottom({ session, queued, working, foreground, onSent }: { session: Ses
               return (
                 <div class="cv-queue-item">
                   <span class="t">{q.data.text || (q.data.files?.length ? `${q.data.files.length} file(s)` : "")}</span>
-                  {working && (
+                  {working && !q.data.extra?.routine?.fresh && (
                     <button class="sh-btn small" title="Give it to the agent now, during its turn" onClick={() => api.sendNow(session.id, input).catch((e) => setErr((e as Error).message))}>
                       Send now
                     </button>

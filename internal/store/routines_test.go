@@ -48,13 +48,27 @@ func exerciseRoutines(t *testing.T, st Store) {
 	if d, _ := st.Routines().Due(ctx, now); len(d) != 0 {
 		t.Fatalf("still due: %v", d)
 	}
+	if got.Fresh {
+		t.Fatal("a routine is fresh without being asked")
+	}
 	r2.Enabled = false
 	r2.Name = "later, paused"
+	r2.Fresh = true
 	if err := st.Routines().Update(ctx, r2); err != nil {
 		t.Fatal(err)
 	}
-	if g, _ := st.Routines().Get(ctx, r2.ID); g.Enabled || g.Name != "later, paused" {
+	if g, _ := st.Routines().Get(ctx, r2.ID); g.Enabled || g.Name != "later, paused" || !g.Fresh {
 		t.Fatalf("updated = %+v", g)
+	}
+	r4 := &Routine{OwnerID: u.ID, SessionID: s.ID, Name: "clean", Instruction: "z", Trigger: TriggerWebhook, Fresh: true}
+	if err := st.Routines().Create(ctx, r4); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := st.Routines().Get(ctx, r4.ID); !g.Fresh {
+		t.Fatalf("created = %+v", g)
+	}
+	if err := st.Routines().Delete(ctx, r4.ID); err != nil {
+		t.Fatal(err)
 	}
 	if all, _ := st.Routines().List(ctx, u.ID); len(all) != 3 {
 		t.Fatalf("list = %d", len(all))

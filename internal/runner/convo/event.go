@@ -77,7 +77,9 @@ type Event struct {
 	// Inputs are the ids of the inputs a turn started with (turn_started)
 	// or that joined it (inputs_joined).
 	Inputs []string `json:"inputs,omitempty"`
-	Item   *Item    `json:"item,omitempty"`
+	// Fresh: the turn began a new CLI conversation (turn_started).
+	Fresh bool  `json:"fresh,omitempty"`
+	Item  *Item `json:"item,omitempty"`
 	// Status and Error end a turn (turn_ended).
 	Status  string   `json:"status,omitempty"`
 	Error   string   `json:"error,omitempty"`

@@ -55,6 +55,8 @@ type ConvInput struct {
 	Thread    string
 	Text      string
 	Source    string
+	// Fresh: the agent CLI starts a new conversation for this input.
+	Fresh     bool
 	State     string
 	CreatedAt time.Time
 	SentAt    *time.Time

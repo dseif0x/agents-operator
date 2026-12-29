@@ -144,10 +144,10 @@ export interface ItemData {
   input?: string;
   /** expired: the file was removed for its age (the hub's attachments.maxAge); only its name is left. */
   files?: { id: string; name: string; content_type: string; size: number; expired?: boolean }[];
-  /** Routine runs: extra.routine = { id, name, run, source, instruction, event }; extra.quiet when it had no news. */
+  /** Routine runs: extra.routine = { id, name, run, source, instruction, event, fresh (asked for a fresh conversation) }; extra.quiet when it had no news, extra.fresh when it began one. */
   request?: AgentRequest;
   response?: { option?: string; answers?: Record<string, string>; message?: string };
-  extra?: { routine?: { id: string; name: string; run: number; source: string; instruction: string; event?: string }; quiet?: boolean };
+  extra?: { routine?: { id: string; name: string; run: number; source: string; instruction: string; event?: string; fresh?: boolean }; quiet?: boolean; fresh?: boolean };
 }
 
 /** A note an agent keeps across conversations. */
@@ -233,6 +233,8 @@ export interface Routine {
   plugin_id?: string;
   plugin_name?: string;
   batch_seconds?: number;
+  /** Each run starts in a new conversation of the agent's CLI (agent routines). */
+  fresh?: boolean;
   webhook_path?: string;
   /** Only right after it was made. */
   secret?: string;
@@ -255,6 +257,7 @@ export interface RoutineInput {
   filters?: { path: string; value: string }[];
   plugin_id?: string;
   batch_seconds?: number;
+  fresh?: boolean;
 }
 
 /** One kind of event a plugin sends, from its manifest; example is one such event. */
