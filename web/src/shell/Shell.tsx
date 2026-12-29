@@ -1,5 +1,6 @@
 // The workspace, laid out like OpenBot: an icon rail, a sidebar of agents
 // and chats, and the open conversation with its tabs.
+import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, subscribeChats, subscribeProjects, subscribeSessions, type Chat, type Project, type Session, type User } from "../api";
 import { MAX_PROJECT_DEPTH, moveTargets, newProjectPrompt, projectLabel, projectTree, useProjects } from "../projects";
@@ -213,18 +214,49 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
     setSection(activeKey, false);
     sections.find((s) => s.key === activeKey)?.above.forEach((k) => setSection(k, false));
   }, [activeKey, Boolean(sections)]);
+  // With a project inside another the list is a folder tree with smaller
+  // rows; without one it is plain sections.
+  const foldered = Boolean(projects?.some((p) => projects.some((o) => o.id === p.parent_id)));
+  const size = foldered ? 30 : 40;
   const agentBlocks = (list: Session[]) =>
     families(list).map((f) =>
       f.length === 1 ? (
-        <AgentRow key={f[0].id} s={f[0]} seen={f[0].id === seenId} active={f[0].id === current?.id} />
+        <AgentRow key={f[0].id} s={f[0]} seen={f[0].id === seenId} active={f[0].id === current?.id} size={size} />
       ) : (
         <div key={f[0].origin_id || f[0].id} class="sh-family">
           {f.map((s) => (
-            <AgentRow key={s.id} s={s} seen={s.id === seenId} active={s.id === current?.id} />
+            <AgentRow key={s.id} s={s} seen={s.id === seenId} active={s.id === current?.id} size={size} />
           ))}
         </div>
       ),
     );
+  const sectionList = (list: Section[]): preact.ComponentChildren =>
+    list.map((sec) => {
+      const closed = !q && Boolean(collapsed[sec.key]);
+      const inside = foldered ? (sections ?? []).filter((x) => x.above.at(-1) === sec.key) : [];
+      const hint = sec.project && sec.total === 0 && !sec.nested;
+      const body = !closed && (
+        <>
+          {agentBlocks(sec.agents)}
+          {sec.agents.length > 0 && sec.chats.length > 0 && <div class="sh-divider" />}
+          {sec.chats.map((c) => (
+            <ChatRow key={c.id} c={c} active={c.id === currentChat?.id} size={size} />
+          ))}
+          {hint && (
+            <div class="sh-empty-list">
+              Nothing here yet. <Link href={`/new?project=${sec.project!.id}`}>New agent</Link>
+            </div>
+          )}
+          {sectionList(inside)}
+        </>
+      );
+      return (
+        <Fragment key={sec.key}>
+          <ProjectHead sec={sec} closed={closed} foldered={foldered} onToggle={() => toggle(sec.key)} onMenu={(anchor) => setMenu({ project: sec.project!, anchor })} />
+          {foldered ? body && <div class="sh-tree-inside">{body}</div> : body}
+        </Fragment>
+      );
+    });
 
   let content: preact.ComponentChildren;
   if (route.path === "/sessions/:id") {
@@ -350,37 +382,7 @@ export function Shell(props: { user: User; route: Route; onLogout: () => void })
           )}
           {sections ? (
             <>
-              {sections.map((sec) => {
-                // Inside a collapsed project nothing shows, its header sums it up.
-                if (!q && sec.above.some((k) => collapsed[k])) return null;
-                const closed = !q && Boolean(collapsed[sec.key]);
-                const body = (
-                  <>
-                    <ProjectHead sec={sec} closed={closed} onToggle={() => toggle(sec.key)} onMenu={(anchor) => setMenu({ project: sec.project!, anchor })} />
-                    {!closed && (
-                      <>
-                        {agentBlocks(sec.agents)}
-                        {sec.agents.length > 0 && sec.chats.length > 0 && <div class="sh-divider" />}
-                        {sec.chats.map((c) => (
-                          <ChatRow c={c} active={c.id === currentChat?.id} />
-                        ))}
-                        {sec.project && sec.total === 0 && !sec.nested && (
-                          <div class="sh-empty-list">
-                            Nothing here yet. <Link href={`/new?project=${sec.project.id}`}>New agent</Link>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </>
-                );
-                return sec.above.length ? (
-                  <div key={sec.key} class="sh-sub-project" style={{ marginLeft: `${sec.above.length * 12}px` }}>
-                    {body}
-                  </div>
-                ) : (
-                  body
-                );
-              })}
+              {foldered ? <div class="sh-tree">{sectionList(sections.filter((sec) => !sec.above.length))}</div> : sectionList(sections)}
               {q && sections.length === 0 && <div class="sh-empty-list">Nothing matches.</div>}
               {menu && <ProjectMenu {...menu} projects={projects ?? []} onClose={() => setMenu(null)} />}
             </>
@@ -547,10 +549,10 @@ function projectSections(projects: Project[], sessions: Session[], chats: Chat[]
  * whether anything waits) and, for a real project, a "…" for its menu.
  * Section headers are buttons, so the "…" sits next to the toggle, not in it.
  */
-function ProjectHead({ sec, closed, onToggle, onMenu }: { sec: Section; closed: boolean; onToggle: () => void; onMenu: (anchor: HTMLElement) => void }) {
+function ProjectHead({ sec, closed, foldered, onToggle, onMenu }: { sec: Section; closed: boolean; foldered: boolean; onToggle: () => void; onMenu: (anchor: HTMLElement) => void }) {
   return (
     <div class="sh-project-row">
-      <ProjectToggle sec={sec} closed={closed} onToggle={onToggle} />
+      <ProjectToggle sec={sec} closed={closed} foldered={foldered} onToggle={onToggle} />
       {sec.project && (
         <button
           class="sh-icon-btn sh-project-more"
@@ -565,9 +567,16 @@ function ProjectHead({ sec, closed, onToggle, onMenu }: { sec: Section; closed: 
   );
 }
 
-function ProjectToggle({ sec, closed, onToggle }: { sec: Section; closed: boolean; onToggle: () => void }) {
+/** In the folder tree the arrow and a folder come before the name, otherwise the arrow is at the end. */
+function ProjectToggle({ sec, closed, foldered, onToggle }: { sec: Section; closed: boolean; foldered: boolean; onToggle: () => void }) {
   return (
     <button class="sh-section sh-project-head" onClick={onToggle} aria-expanded={!closed}>
+      {foldered && (
+        <>
+          <Icon name={closed ? "chevronRight" : "chevronDown"} size={14} class="sh-tree-arrow" />
+          <Icon name="folder" size={15} />
+        </>
+      )}
       <span class="name">{sec.project?.name ?? "No project"}</span>
       {closed && (
         <>
@@ -583,7 +592,7 @@ function ProjectToggle({ sec, closed, onToggle }: { sec: Section; closed: boolea
         </>
       )}
       <span class="grow" />
-      <Icon name={closed ? "chevronRight" : "chevronDown"} size={14} />
+      {!foldered && <Icon name={closed ? "chevronRight" : "chevronDown"} size={14} />}
     </button>
   );
 }
@@ -700,12 +709,12 @@ function ProjectMenu({ project, projects, anchor, onClose }: { project: Project;
 }
 
 /** seen: it is on screen, so its unread dot is about to go. */
-function AgentRow({ s, active, seen, tag }: { s: Session; active: boolean; seen: boolean; tag?: string }) {
+function AgentRow({ s, active, seen, tag, size = 40 }: { s: Session; active: boolean; seen: boolean; tag?: string; size?: number }) {
   const status = agentStatus(s);
   const line = agentLine(s);
   return (
     <Link href={`/sessions/${s.id}`} class={`sh-row ${active ? "active" : ""}`} title={`${s.name} (@${s.handle})`}>
-      <Avatar id={s.id} size={40} status={status} />
+      <Avatar id={s.id} size={size} status={status} />
       <div class="sh-row-body">
         <div class="sh-row-top">
           <span class="sh-row-name">{s.name}</span>
@@ -721,7 +730,7 @@ function AgentRow({ s, active, seen, tag }: { s: Session; active: boolean; seen:
   );
 }
 
-function ChatRow({ c, active }: { c: Chat; active: boolean }) {
+function ChatRow({ c, active, size = 40 }: { c: Chat; active: boolean; size?: number }) {
   const m = c.last_message;
   const who = m ? (m.author.kind === "owner" ? "You" : m.author.name) : "";
   const text = m ? m.text.replace(/\s+/g, " ").trim() || (m.attachments.length ? "📎 file" : "") : "No messages yet";
@@ -731,7 +740,7 @@ function ChatRow({ c, active }: { c: Chat; active: boolean }) {
       {members.length ? (
         <span class="sh-stack">
           {members.map((mb) => (
-            <Avatar id={mb.session_id} size={members.length > 1 ? 28 : 40} />
+            <Avatar id={mb.session_id} size={members.length > 1 ? size * 0.7 : size} />
           ))}
         </span>
       ) : (

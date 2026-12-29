@@ -3097,9 +3097,82 @@ button.chat-file {
   flex: none;
 }
 
-/* a project inside another: moved in by its level, with a line along it */
-.sh-sub-project {
-  border-left: 1px solid var(--sh-border);
+/* projects inside projects: a folder tree, a line along what is in each
+   folder, and smaller rows */
+.sh-tree {
+  --sh-tree-line: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="light"] .sh-tree {
+  --sh-tree-line: rgba(0, 0, 0, 0.14);
+}
+
+.sh-tree-inside {
+  margin: 0 0 6px 14px;
+  padding-left: 10px;
+  border-left: 1px solid var(--sh-tree-line);
+}
+
+.sh-tree .sh-section {
+  gap: 7px;
+  padding: 8px 4px;
+  color: var(--sh-fg);
+  font-size: 13.5px;
+}
+
+.sh-tree > .sh-project-row .sh-section {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sh-tree .sh-tree-arrow {
+  color: var(--sh-muted);
+}
+
+.sh-tree .sh-project-more {
+  margin-top: 0;
+}
+
+.sh-tree .sh-row {
+  gap: 10px;
+  padding: 6px 8px;
+}
+
+.sh-tree .sh-row-body {
+  container-type: inline-size;
+}
+
+/* the name goes before the tag; in the narrow sidebar of a wide screen
+   there is no room for both */
+.sh-tree .sh-row-name {
+  flex-shrink: 0;
+  max-width: calc(100% - 96px);
+}
+
+@container (max-width: 210px) {
+  .sh-tree .sh-tag {
+    display: none;
+  }
+
+  .sh-tree .sh-row-name {
+    flex-shrink: 1;
+    max-width: none;
+  }
+}
+
+.sh-tree .sh-row-sub {
+  margin-top: 0;
+  font-size: 12.5px;
+}
+
+.sh-tree .sh-chat-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.sh-tree .sh-stack > * + * {
+  margin-left: -9px;
 }
 
 /* between a project's agents and its chats */
