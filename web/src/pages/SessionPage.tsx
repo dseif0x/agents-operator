@@ -420,6 +420,7 @@ function Drawer(props: { session: Session; tab: "events" | "logs" | "info"; setT
               ...(s.persona ? [`persona:       ${s.persona.length} chars`] : []),
               `image tag:     ${s.image_tag || "(default)"}`,
               `pvc:           ${s.pvc_size} ${s.storage_class}`,
+              ...(s.resources?.requests?.memory ? [`reserved:      memory ${s.resources.requests.memory}`] : []),
               `limits:        cpu ${s.resources?.limits?.cpu || "default"}, memory ${s.resources?.limits?.memory || "default"}${Object.entries(
                 s.resources?.limits || {},
               )

@@ -81,6 +81,8 @@ func TestCreateValidation(t *testing.T) {
 		{"extended in requests", CreateRequest{Name: "ok", Agent: "claude", Resources: config.Resources{Requests: config.ResourceList{Extended: map[string]string{"nvidia.com/gpu": "1"}}}}},
 		{"bad extended name", CreateRequest{Name: "ok", Agent: "claude", Resources: config.Resources{Limits: config.ResourceList{Extended: map[string]string{"gpu": "1"}}}}},
 		{"fractional gpu", CreateRequest{Name: "ok", Agent: "claude", Resources: config.Resources{Limits: config.ResourceList{Extended: map[string]string{"nvidia.com/gpu": "500m"}}}}},
+		{"memory limit without a unit", CreateRequest{Name: "ok", Agent: "claude", Resources: config.Resources{Limits: config.ResourceList{Memory: "16"}}}},
+		{"memory request without a unit", CreateRequest{Name: "ok", Agent: "claude", Resources: config.Resources{Requests: config.ResourceList{Memory: "8"}}}},
 		{"zero gpu", CreateRequest{Name: "ok", Agent: "claude", Resources: config.Resources{Limits: config.ResourceList{Extended: map[string]string{"nvidia.com/gpu": "0"}}}}},
 		{"seconds without NoExecute", CreateRequest{Name: "ok", Agent: "claude", Tolerations: []config.Toleration{{Key: "k", Operator: "Exists", Effect: "NoSchedule", TolerationSeconds: ptr.To[int64](5)}}}},
 	}
