@@ -103,9 +103,11 @@ see them apart without losing sight of who is waiting for them.
   separated by a thin line; real sub-folders "Agents"/"Chats" would add
   two headers and clicks for two to four entries each.
 - A project inside another follows the agents and chats of the one around
-  it, indented, with a line along it. Collapsing a project hides what is
-  inside too, and its header counts all of it. Without nesting the sidebar
-  is the same as before. Elsewhere (selects, pickers, the overview) a
+  it. As soon as one project is inside another, the whole list is a folder
+  tree: arrow and folder icon before the name, a line along what is in each
+  folder, smaller rows. Collapsing a project hides what is inside too, and
+  its header counts all of it. Without nesting the sidebar is plain
+  sections, the same as before. Elsewhere (selects, pickers, the overview) a
   nested project goes by its path, "Client › Backend".
 - Then **"No project"**: the agents and chats without one. With no
   projects at all there are no project sections, and "Agents" and
