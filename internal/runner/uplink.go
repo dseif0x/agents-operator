@@ -131,6 +131,9 @@ type ConvoInput struct {
 	Files []ChatFile `json:"files,omitempty"`
 	// Source is "owner" or "routine".
 	Source string `json:"source,omitempty"`
+	// Fresh asks for a new CLI conversation for this input; a runner that
+	// does not know it takes the input as any other.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // ChatAuthor is who wrote a chat message.

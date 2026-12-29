@@ -120,10 +120,10 @@ A session with `AGENT_INTERFACE=conversation` (`docs/design/conversations.md`) r
 
 | Direction | Frame | Meaning |
 | --- | --- | --- |
-| hub → runner | `{"event":"inputs","inputs":[{"id","text","files"}]}` | the owner's queued messages, pushed on connect and when one is added |
+| hub → runner | `{"event":"inputs","inputs":[{"id","text","files","source","fresh"}]}` | the owner's queued messages and routine runs, pushed on connect and when one is added; `fresh`: begin a new CLI conversation for it (`docs/design/routines.md`; an older runner ignores the field) |
 | runner → hub | `{"id":1,"op":"input_claim","args":{"id":"<input>"}}` → `{"ok":true}` | asked right before an input goes to the agent; `false` when it was edited away or cancelled |
 | runner → hub | `{"op":"input_file","args":{"id":"<file>"}}` → a file | a file of an input, written to `~/inputs/<input>/` |
-| runner → hub | `{"op":"events","args":{"events":[...]}}` | what the agent did, in order, batched every 100 ms: `turn_started`, `item` (key, kind `user`/`text`/`thinking`/`tool`/`error`/`notice`, status, text or a `delta` to append, tool name/kind/title/input/output), `turn_ended` (status `done`/`interrupted`/`failed`, error, token usage, context), `info` (model, the CLI's conversation id, a start error) |
+| runner → hub | `{"op":"events","args":{"events":[...]}}` | what the agent did, in order, batched every 100 ms: `turn_started` (`fresh` when it began a new CLI conversation), `item` (key, kind `user`/`text`/`thinking`/`tool`/`error`/`notice`, status, text or a `delta` to append, tool name/kind/title/input/output), `turn_ended` (status `done`/`interrupted`/`failed`, error, token usage, context), `info` (model, the CLI's conversation id, a start error) |
 | hub → runner | `{"event":"interrupt"}` | Stop: end the running turn |
 | hub → runner | `{"event":"cancel","ids":[...]}` | drop queued inputs the runner holds |
 

@@ -5,11 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dseif0x/agents-operator/internal/routine"
+	"github.com/dseif0x/agents-operator/internal/runner"
 	"github.com/dseif0x/agents-operator/internal/runner/convo"
 	"github.com/dseif0x/agents-operator/internal/store"
 	"k8s.io/utils/ptr"
@@ -175,5 +178,113 @@ func TestRoutineWebhookAndChat(t *testing.T) {
 	}
 	if _, _, err := svc.Webhook(ctx, WebhookRequest{RoutineID: v.ID, Body: []byte(body), Token: rot.Secret}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A fresh routine marks its input for the runner, however it is triggered;
+// chat routines cannot be fresh.
+func TestRoutineFresh(t *testing.T) {
+	ctx := context.Background()
+	svc, u, _, c := chatFixture(t)
+	sess, err := svc.Create(ctx, u, CreateRequest{Name: "watcher", Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := RoutineInput{ChatID: c.ID, Name: ptr.To("check"), Instruction: ptr.To("Look."), Trigger: ptr.To(store.TriggerWebhook), Fresh: ptr.To(true)}
+	var invalid *ValidationError
+	if _, err := svc.CreateRoutine(ctx, u, in); !errors.As(err, &invalid) {
+		t.Fatalf("a fresh chat routine: err = %v", err)
+	}
+	in.Fresh = ptr.To(false)
+	if _, err := svc.CreateRoutine(ctx, u, in); err != nil {
+		t.Fatalf("a chat routine that is not fresh: %v", err)
+	}
+	in.ChatID, in.SessionID, in.Fresh = "", sess.ID, nil
+	v, err := svc.CreateRoutine(ctx, u, in)
+	if err != nil || v.Fresh {
+		t.Fatalf("routine = %+v, %v", v, err)
+	}
+	secret := v.Secret
+	webhook := func() string {
+		t.Helper()
+		run, _, err := svc.Webhook(ctx, WebhookRequest{RoutineID: v.ID, Body: []byte(`{}`), Token: secret})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.InputID
+	}
+	queued := func(id string) runner.ConvoInput {
+		t.Helper()
+		ins, _ := svc.QueuedInputs(ctx, sess)
+		for _, in := range ins {
+			if in.ID == id {
+				return in
+			}
+		}
+		t.Fatalf("input %s is not queued", id)
+		return runner.ConvoInput{}
+	}
+	extra := func(id string) map[string]any {
+		t.Helper()
+		it, err := svc.Store.Conversations().GetItem(ctx, sess.ID, store.MainThread, "input:"+id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d ItemData
+		_ = json.Unmarshal(it.Data, &d)
+		return d.Extra
+	}
+
+	plain := webhook()
+	if b, _ := json.Marshal(queued(plain)); strings.Contains(string(b), "fresh") {
+		t.Fatalf("not fresh, sent as %s", b)
+	}
+	if _, ok := extra(plain)["routine"].(map[string]any)["fresh"]; ok {
+		t.Fatal("the marker of a run that is not fresh says something about it")
+	}
+
+	if v, err = svc.UpdateRoutine(ctx, u, v.ID, RoutineInput{Fresh: ptr.To(true)}); err != nil || !v.Fresh {
+		t.Fatalf("updated = %+v, %v", v, err)
+	}
+	// A change of something else keeps it.
+	if v, err = svc.UpdateRoutine(ctx, u, v.ID, RoutineInput{Name: ptr.To("check it")}); err != nil || !v.Fresh {
+		t.Fatalf("renamed = %+v, %v", v, err)
+	}
+	test, err := svc.RunRoutineNow(ctx, u, v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := webhook()
+	for _, id := range []string{test.InputID, hook} {
+		if !queued(id).Fresh || extra(id)["routine"].(map[string]any)["fresh"] != true {
+			t.Fatalf("input = %+v, extra = %v", queued(id), extra(id))
+		}
+	}
+
+	// The runner says which turns began a new conversation; the context in
+	// use starts over with them, the totals do not.
+	turn := func(id, input string, fresh bool, context int64) ConvSummary {
+		t.Helper()
+		start := convo.Event{Type: convo.EventTurnStarted, Turn: id, Inputs: []string{input}, Fresh: fresh}
+		if err := svc.ApplyEvents(ctx, sess, []convo.Event{start}); err != nil {
+			t.Fatal(err)
+		}
+		var sum ConvSummary
+		_ = json.Unmarshal(sess.Conversation, &sum)
+		end := convo.Event{Type: convo.EventTurnEnded, Turn: id, Status: convo.StatusDone, Usage: &convo.Usage{Input: 10, Context: context}}
+		if err := svc.ApplyEvents(ctx, sess, []convo.Event{end}); err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	turn("t1", test.InputID, false, 900) // an old runner, or background work
+	if _, ok := extra(test.InputID)["fresh"]; ok {
+		t.Fatal("marked fresh although the conversation went on")
+	}
+	if sum := turn("t2", hook, true, 50); sum.Context != 0 || sum.InputTokens != 10 {
+		t.Fatalf("summary at the start of a fresh turn = %+v", sum)
+	}
+	if ex := extra(hook); ex["fresh"] != true || ex["routine"] == nil {
+		t.Fatalf("extra = %v", ex)
 	}
 }

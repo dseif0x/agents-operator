@@ -134,22 +134,23 @@ func (s *Service) SendInput(ctx context.Context, owner *store.User, id, text str
 	if text == "" && len(files) == 0 {
 		return nil, &ValidationError{"an empty message"}
 	}
-	in, err := s.queueInput(ctx, owner.ID, sess, text, convo.SourceOwner, files, nil)
+	in, err := s.queueInput(ctx, owner.ID, sess, text, convo.SourceOwner, files, nil, false)
 	if err != nil {
 		return nil, err
 	}
 	return s.Store.Conversations().GetItem(ctx, sess.ID, store.MainThread, "input:"+in.ID)
 }
 
-// queueInput stores an input with its item and tells the runner.
-func (s *Service) queueInput(ctx context.Context, ownerID string, sess *store.Session, text, source string, files []ChatFile, extra map[string]any) (*store.ConvInput, error) {
+// queueInput stores an input with its item and tells the runner; fresh asks
+// it for a new CLI conversation.
+func (s *Service) queueInput(ctx context.Context, ownerID string, sess *store.Session, text, source string, files []ChatFile, extra map[string]any, fresh bool) (*store.ConvInput, error) {
 	if len(text) > MaxInputText {
 		return nil, &ValidationError{fmt.Sprintf("a message is limited to %d KiB", MaxInputText>>10)}
 	}
 	if len(files) > MaxChatFiles {
 		return nil, &ValidationError{fmt.Sprintf("at most %d files per message", MaxChatFiles)}
 	}
-	in := &store.ConvInput{SessionID: sess.ID, Thread: store.MainThread, Text: text, Source: source}
+	in := &store.ConvInput{SessionID: sess.ID, Thread: store.MainThread, Text: text, Source: source, Fresh: fresh}
 	for _, f := range files {
 		if len(f.Data) == 0 || len(f.Data) > MaxChatFileBytes {
 			return nil, &ValidationError{fmt.Sprintf("files are limited to %d MiB (and cannot be empty)", MaxChatFileBytes>>20)}
@@ -306,7 +307,7 @@ func (s *Service) QueuedInputs(ctx context.Context, sess *store.Session) ([]runn
 	}
 	out := make([]runner.ConvoInput, 0, len(ins))
 	for _, in := range ins {
-		ci := runner.ConvoInput{ID: in.ID, Text: in.Text, Source: in.Source}
+		ci := runner.ConvoInput{ID: in.ID, Text: in.Text, Source: in.Source, Fresh: in.Fresh}
 		for _, f := range in.Files {
 			ci.Files = append(ci.Files, runner.ChatFile{ID: f.ID, Name: f.Name, ContentType: f.ContentType, Size: f.Size})
 		}
@@ -426,6 +427,9 @@ func (s *Service) ApplyEvents(ctx context.Context, sess *store.Session, events [
 			// The owner's messages were marked sent when claimed; they get
 			// the turn they started (a quiet routine run folds by it).
 			sum.Turn, sum.TurnSince = ev.Turn, &now
+			if ev.Fresh {
+				sum.Context = 0 // the turn's end brings the new one
+			}
 			s.routineTurnStarted(ctx, ev.Turn, ev.Inputs)
 			fromOwner := false
 			for _, id := range ev.Inputs {
@@ -436,8 +440,15 @@ func (s *Service) ApplyEvents(ctx context.Context, sess *store.Session, events [
 					}
 				}
 				fromOwner = true
-				it, _ := load(key)
+				it, d := load(key)
 				it.Turn = ev.Turn
+				if ev.Fresh {
+					if d.Extra == nil {
+						d.Extra = map[string]any{}
+					}
+					d.Extra["fresh"] = true
+					it.Data = mustJSON(d)
+				}
 			}
 			// A turn for chat messages answers in the chat, whose messages
 			// notify already.

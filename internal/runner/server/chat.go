@@ -258,7 +258,7 @@ func (c *Chat) enqueueInputs(ctx context.Context, ins []runner.ConvoInput) {
 		if source == "" {
 			source = convo.SourceOwner
 		}
-		p := convo.Pending{Input: convo.Input{ID: in.ID, Text: in.Text}, Source: source, Claim: true}
+		p := convo.Pending{Input: convo.Input{ID: in.ID, Text: in.Text}, Source: source, Claim: true, Fresh: in.Fresh}
 		for i, f := range in.Files {
 			if path := c.fetchInputFile(ctx, in.ID, i, f); path != "" {
 				p.Files = append(p.Files, path)

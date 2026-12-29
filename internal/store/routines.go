@@ -51,10 +51,12 @@ type Routine struct {
 	// how long its matching events are collected into one run.
 	PluginID     string
 	BatchSeconds int
-	NextRunAt    *time.Time
-	LastRunAt    *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Fresh: each run starts a new conversation of the agent's CLI.
+	Fresh     bool
+	NextRunAt *time.Time
+	LastRunAt *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // RoutineRun is one run of a routine.
@@ -78,7 +80,7 @@ type RoutineRun struct {
 type Routines interface {
 	Create(ctx context.Context, r *Routine) error
 	// Update replaces name, instruction, trigger, schedule, enabled, event
-	// type, filters, the secret and the next run.
+	// type, filters, the secret, fresh and the next run.
 	Update(ctx context.Context, r *Routine) error
 	Get(ctx context.Context, id string) (*Routine, error)
 	// List returns the owner's routines, oldest first.

@@ -10,7 +10,7 @@ a webhook arrives, like OpenBot's routines.
 - `routines`: owner, target (`session_id` of a conversation session, or
   `chat_id`), name, instruction, trigger (`schedule` or `webhook`),
   schedule (JSON, `internal/routine.Schedule`), enabled, the webhook's
-  secret, event type and filters, `next_run_at`, `last_run_at`.
+  secret, event type and filters, `fresh`, `next_run_at`, `last_run_at`.
 - `routine_runs`: source (`schedule`, `webhook`, `test`), status
   (`queued` → `running` → `succeeded` / `failed` / `interrupted`; `sent`
   for a chat), the conversation input or chat message it made, the turn
@@ -41,6 +41,46 @@ embeds tzdata). The UI defaults to the browser's zone.
   reason). They only work while the agent works on a routine input.
 - **Run now** makes a test run, never quiet.
 
+### Fresh conversations
+
+A routine that runs often drags the agent's whole history through every
+run and works with what it knew last week. With `fresh` ("Start each run in
+a fresh conversation", off by default, agent routines only) every run,
+whatever triggered it, begins with an empty context: the CLI has only what
+it loads itself (CLAUDE.md or AGENTS.md, the persona, MCP servers, skills)
+and the agent's memories. What comes later (the owner's messages, chats,
+other routines) continues in that conversation; there is no way back to the
+earlier one. The conversation the hub stores and shows stays whole.
+
+- The input carries `fresh` (`conversation_inputs.fresh`, and in the
+  uplink's `inputs`). The runner never steers it into a running turn and
+  "Send now" does not stop one for it: it waits for the turn's end.
+  Messages that arrive meanwhile still go into the running turn, past it
+  (OpenCode cannot take them during a turn: they wait behind the run).
+- Between turns the runner stops the CLI and starts it without the kept
+  conversation id (Claude Code without `--resume`, Codex with
+  `thread/start`, OpenCode with `session/new`), then claims the input and
+  sends it. A CLI whose conversation has no turn yet is used as it is.
+- The new conversation replaces the kept id right before the input goes to
+  the CLI. A runner or CLI that dies before that still has the old one, and
+  the input is still queued in the hub: it runs once, later. One that dies
+  after that never goes back to the old one. A run cancelled in between
+  costs nothing: the next input resumes the old conversation.
+- **Background work is not killed.** While Claude Code has something
+  running in the background (a command, a watcher, a sub-agent), stopping it
+  would end that work, so the run continues the conversation instead. It
+  does not wait: a watcher may never end, and everything behind the run
+  would wait too. When such work has just ended the run waits 15 seconds,
+  because Claude Code then goes on with a turn of its own. Codex and
+  OpenCode do not report background work; what they left running ends with
+  the restart.
+- `turn_started` says `fresh` when the turn began a new conversation; the
+  run marker then shows "fresh conversation", else "conversation
+  continued". A runner from before this setting ignores the field and runs
+  the input as any other, so a pod needs a restart to pick it up.
+- The context in use starts again from zero; the token and cost totals go
+  on.
+
 ## Webhooks
 
 `POST /api/v1/hooks/{routine}` needs no login. The request is signed with
@@ -63,8 +103,8 @@ only `/api/v1/hooks/` publicly (a tunnel or an Ingress path).
 - An agent's details panel lists its routines (toggle, last run, next
   run) and opens the editor: name, instruction, Schedule or Webhook, the
   schedule picker (kind, days, time, zone, a sentence of what it means),
-  the webhook's URL, secret, event type and filters, Run now, Delete and
-  the run history.
+  the webhook's URL, secret, event type and filters, the fresh conversation
+  switch (agents only), Run now, Delete and the run history.
 - The Routines page (rail) shows the week: each day's past runs (✓ / ✗)
   and upcoming ones, the next runs, and every routine by agent or chat,
   with New routine for any agent or chat.
