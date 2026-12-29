@@ -534,6 +534,12 @@ func TestBuildPodK8sAccess(t *testing.T) {
 	if envOf(pod, runner.EnvK8sAccess) != "namespace" || envOf(pod, runner.EnvK8sNamespaces) != "dev,staging" {
 		t.Fatalf("runner env: %s %s", envOf(pod, runner.EnvK8sAccess), envOf(pod, runner.EnvK8sNamespaces))
 	}
+	s.K8sAccess = store.K8sAccessNamespaceOnly
+	pod = BuildPod(s, cfg)
+	if pod.Spec.ServiceAccountName != SessionAccountName(s.ID) || envOf(pod, runner.EnvK8sAccess) != "namespace-only" || envOf(pod, runner.EnvK8sNamespaces) != "dev,staging" {
+		t.Fatalf("namespace-only mode: %s %s", envOf(pod, runner.EnvK8sAccess), envOf(pod, runner.EnvK8sNamespaces))
+	}
+	s.K8sAccess = store.K8sAccessNamespace
 	// Namespace mode on a hub without it: no identity rather than the wrong one.
 	cfg.NamespaceWrite = false
 	pod = BuildPod(s, cfg)

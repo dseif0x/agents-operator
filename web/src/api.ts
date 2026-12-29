@@ -303,7 +303,7 @@ export interface Activity {
   since: string;
 }
 
-export type K8sAccess = "off" | "readonly" | "namespace" | "sandbox";
+export type K8sAccess = "off" | "readonly" | "namespace" | "namespace-only" | "sandbox";
 
 export type SessionState = "creating" | "running" | "stopping" | "restarting" | "stopped" | "failed" | "deleting";
 

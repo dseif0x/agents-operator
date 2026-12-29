@@ -263,7 +263,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
       req.mcp_servers = mcpServers;
       req.skills = skills;
     }
-    if (k8sAccess === "namespace") {
+    if (k8sAccess === "namespace" || k8sAccess === "namespace-only") {
       req.k8s_namespaces = k8sNamespaces
         .split(/[\s,]+/)
         .map((ns) => ns.trim())
@@ -562,6 +562,7 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
                 <option value="off">Off</option>
                 {defaults.service_account && <option value="readonly">Read-only</option>}
                 {defaults.service_account && defaults.k8s_namespace_write && <option value="namespace">Read-only + write in namespaces</option>}
+                {defaults.service_account && defaults.k8s_namespace_write && <option value="namespace-only">Only its namespaces (read and write)</option>}
                 {defaults.k8s_sandbox && <option value="sandbox">Sandbox cluster (vcluster)</option>}
               </select>
               <div class="muted" style="font-size:12px;margin-top:3px">
@@ -573,6 +574,8 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
                   </>
                 )}
                 {k8sAccess === "namespace" && "The session gets a ServiceAccount of its own: read-only everywhere the shared one may read, plus the edit role in the namespaces below."}
+                {k8sAccess === "namespace-only" &&
+                  "The session gets a ServiceAccount of its own with the edit role in the namespaces below and nothing else: it cannot read the rest of the cluster."}
                 {k8sAccess === "sandbox" && (
                   <>
                     A virtual cluster of its own where the agent is cluster-admin, and no access to the real cluster. It keeps running while the session is stopped and
@@ -588,9 +591,9 @@ export function NewSession(props: { user: User; onLogout: () => void; embedded?:
                 )}
               </div>
             </div>
-            {k8sAccess === "namespace" && (
+            {(k8sAccess === "namespace" || k8sAccess === "namespace-only") && (
               <div>
-                <label for="k8sns">Namespaces with write access</label>
+                <label for="k8sns">{k8sAccess === "namespace" ? "Namespaces with write access" : "Namespaces"}</label>
                 <input id="k8sns" value={k8sNamespaces} onInput={(e) => setK8sNamespaces((e.target as HTMLInputElement).value)} placeholder="dev, staging" spellcheck={false} />
                 <div class="muted" style="font-size:12px;margin-top:3px">
                   Comma or space separated. The hub's own namespace and <code>kube-system</code> are refused; the namespaces must exist.

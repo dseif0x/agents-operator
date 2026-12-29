@@ -178,6 +178,14 @@ func TestAgentsFile(t *testing.T) {
 	if b, _ := os.ReadFile(ws.AgentsFile()); !strings.Contains(string(b), "write access") || !strings.Contains(string(b), "`dev`, `staging`") || strings.Contains(string(b), "read-only Kubernetes ServiceAccount") {
 		t.Fatalf("AGENTS.md in namespace mode:\n%s", b)
 	}
+	// In namespace-only mode it is told it sees nothing else.
+	t.Setenv(runner.EnvK8sAccess, "namespace-only")
+	if err := ws.writeAgentsFile(repos); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(ws.AgentsFile()); !strings.Contains(string(b), "works only in the namespace(s) `dev`, `staging`") || strings.Contains(string(b), "read-only access elsewhere") {
+		t.Fatalf("AGENTS.md in namespace-only mode:\n%s", b)
+	}
 	// In sandbox mode (no host token) it is told about its own cluster and the host's limits.
 	saTokenPath = filepath.Join(t.TempDir(), "absent")
 	t.Setenv(runner.EnvK8sAccess, "sandbox")
