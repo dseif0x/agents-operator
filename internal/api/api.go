@@ -586,6 +586,10 @@ func (s *Server) sessionLogs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sessionEvents(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	rc := http.NewResponseController(w)
+	// Subscribed before the client hears that it is connected: it loads the
+	// state then, and must not miss what changes after that.
+	ch, cancel := s.Sessions.Broker.Subscribe(p.User.ID)
+	defer cancel()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -593,8 +597,6 @@ func (s *Server) sessionEvents(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, ": connected\n\n")
 	_ = rc.Flush()
 
-	ch, cancel := s.Sessions.Broker.Subscribe(p.User.ID)
-	defer cancel()
 	keepalive := time.NewTicker(cmp.Or(s.keepalive, 25*time.Second))
 	defer keepalive.Stop()
 	for {

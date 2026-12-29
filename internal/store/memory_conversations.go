@@ -85,6 +85,80 @@ func (r memConversations) ListItems(_ context.Context, sessionID, thread string,
 	return out, nil
 }
 
+// itemParent is the tool call a sub-agent's item belongs to, else "".
+func itemParent(it *ConvItem) string {
+	var d struct {
+		Parent string `json:"parent"`
+	}
+	_ = json.Unmarshal(it.Data, &d)
+	return d.Parent
+}
+
+func (r memConversations) ChatPage(_ context.Context, sessionID, thread string, before int64, limit int) ([]*ConvItem, bool, error) {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	var out []*ConvItem
+	messages, more := 0, false
+	for i := len(r.d.items) - 1; i >= 0; i-- {
+		cur := r.d.items[i]
+		if cur.SessionID != sessionID || cur.Thread != thread || before != 0 && cur.ID >= before || itemParent(cur) != "" {
+			continue
+		}
+		if messages >= limit || len(out) == MaxChatRows {
+			more = true
+			break
+		}
+		out = append(out, copyItem(cur))
+		if cur.Kind != "tool" && cur.Kind != "thinking" {
+			messages++
+		}
+	}
+	slices.Reverse(out)
+	return out, more, nil
+}
+
+func (r memConversations) ChildItems(_ context.Context, sessionID, thread, parent string) ([]*ConvItem, error) {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	var out []*ConvItem
+	for _, cur := range r.d.items {
+		if cur.SessionID == sessionID && cur.Thread == thread && parent != "" && itemParent(cur) == parent {
+			out = append(out, copyItem(cur))
+		}
+	}
+	return out, nil
+}
+
+func (r memConversations) SubSteps(_ context.Context, sessionID, thread string, parents []string) (map[string]*SubSteps, error) {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	out := map[string]*SubSteps{}
+	for _, cur := range r.d.items {
+		if cur.SessionID != sessionID || cur.Thread != thread {
+			continue
+		}
+		p := itemParent(cur)
+		if p == "" || !slices.Contains(parents, p) {
+			continue
+		}
+		s := out[p]
+		if s == nil {
+			s = &SubSteps{}
+			out[p] = s
+		}
+		if cur.Kind == "tool" {
+			s.Steps++
+		}
+		if cur.Status == "running" {
+			s.Running++
+		}
+		if cur.UpdatedAt.After(s.UpdatedAt) {
+			s.UpdatedAt = cur.UpdatedAt
+		}
+	}
+	return out, nil
+}
+
 func (r memConversations) TurnItems(_ context.Context, sessionID, thread, turn string) ([]*ConvItem, error) {
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()

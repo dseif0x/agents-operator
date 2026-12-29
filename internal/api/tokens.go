@@ -399,7 +399,7 @@ func restrictView(t *store.APIToken, v *session.View) {
 // a kind of event added later).
 func tokenEvent(t *store.APIToken, ev session.Event) (session.Event, bool) {
 	switch ev.Type {
-	case "session", "deleted", "item":
+	case "session", "deleted", "item", "substeps":
 	default:
 		return ev, false
 	}

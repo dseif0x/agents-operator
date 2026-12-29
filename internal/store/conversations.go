@@ -30,7 +30,23 @@ type ConvItem struct {
 	Data      json.RawMessage `json:"data"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
+	// Sub counts the steps of the sub-agent this tool call started. Only
+	// the chat view (Service.ChatItems) fills it in; it is not stored.
+	Sub *SubSteps `json:"sub,omitempty"`
 }
+
+// SubSteps sums up the items a sub-agent left under its tool call.
+type SubSteps struct {
+	// Steps is the number of tool calls, Running the items still running.
+	Steps   int `json:"steps"`
+	Running int `json:"running,omitempty"`
+	// UpdatedAt is the last change of any of them.
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// MaxChatRows bounds a ChatPage: a page has fewer messages when the agent
+// took more steps than this between them.
+const MaxChatRows = 500
 
 // ConvInput is a message from the owner until the agent takes it.
 type ConvInput struct {
@@ -70,6 +86,17 @@ type Conversations interface {
 	// ListItems returns up to limit items before the id before (0: the
 	// newest), oldest first.
 	ListItems(ctx context.Context, sessionID, thread string, before int64, limit int) ([]*ConvItem, error)
+	// ChatPage returns the items before the id before (0: the newest) up to
+	// and including the limit-th message, oldest first, and whether there
+	// are older ones. The main agent's tool calls and thinking come along
+	// without counting as messages; a sub-agent's items are left out.
+	ChatPage(ctx context.Context, sessionID, thread string, before int64, limit int) ([]*ConvItem, bool, error)
+	// ChildItems returns the items of a sub-agent (the key of its tool
+	// call), oldest first.
+	ChildItems(ctx context.Context, sessionID, thread, parent string) ([]*ConvItem, error)
+	// SubSteps sums up the sub-agents with the given tool call keys; keys
+	// without items are missing from the result.
+	SubSteps(ctx context.Context, sessionID, thread string, parents []string) (map[string]*SubSteps, error)
 	// TurnItems returns the items of a turn, oldest first.
 	TurnItems(ctx context.Context, sessionID, thread, turn string) ([]*ConvItem, error)
 	// RunningItems returns the items of a turn still running.

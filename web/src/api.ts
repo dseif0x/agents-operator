@@ -135,6 +135,8 @@ export interface ItemData {
   text?: string;
   tool?: ToolInfo;
   parent?: string;
+  /** The chat view left this step's input, output or text out (api.item has it whole). */
+  slim?: boolean;
   source?: string;
   /** The input id of a message to the agent. */
   input?: string;
@@ -177,6 +179,14 @@ export interface ConvItem {
   status: "queued" | "running" | "done" | "failed" | "interrupted" | "deleted" | "pending" | "answered" | "cancelled";
   data: ItemData;
   created_at: string;
+  updated_at: string;
+  /** The steps of the sub-agent this tool call started. */
+  sub?: SubSteps;
+}
+
+export interface SubSteps {
+  steps: number;
+  running?: number;
   updated_at: string;
 }
 
@@ -622,8 +632,14 @@ export const api = {
     if (opts.limit) q.set("limit", String(opts.limit));
     return request<{ messages: ChatMessage[] }>("GET", `/chats/${id}/messages?${q}`);
   },
-  turnItems: (id: string, turn: string) => request<{ items: ConvItem[] }>("GET", `/sessions/${id}/items?turn=${encodeURIComponent(turn)}`),
-  items: (id: string, before = 0, limit = 200) => request<{ items: ConvItem[] }>("GET", `/sessions/${id}/items?before=${before}&limit=${limit}`),
+  /** The chat view: limit messages before an item, with the main agent's steps between them. */
+  chatItems: (id: string, before = 0, limit = 60) => request<{ items: ConvItem[]; has_more: boolean }>("GET", `/sessions/${id}/items?view=chat&before=${before}&limit=${limit}`),
+  chatTurn: (id: string, turn: string) => request<{ items: ConvItem[] }>("GET", `/sessions/${id}/items?view=chat&turn=${encodeURIComponent(turn)}`),
+  /** What a sub-agent did, by the key of its tool call. */
+  subAgentItems: (id: string, parent: string) => request<{ items: ConvItem[] }>("GET", `/sessions/${id}/items?view=chat&parent=${encodeURIComponent(parent)}`),
+  /** One item whole. */
+  item: (id: string, key: string) =>
+    request<{ items: ConvItem[] }>("GET", `/sessions/${id}/items?view=chat&key=${encodeURIComponent(key)}`).then((r) => r.items[0]),
   /** A message to a conversation session's agent; with files it goes as multipart. */
   sendInput: async (id: string, text: string, files: File[] = []): Promise<ConvItem> => {
     if (!files.length) return request<ConvItem>("POST", `/sessions/${id}/inputs`, { text });
@@ -768,7 +784,7 @@ function connect() {
     retry = 1000;
     openListeners.forEach((fn) => fn());
   };
-  for (const type of ["session", "deleted", "chat", "chat_message", "item", "project"]) {
+  for (const type of ["session", "deleted", "chat", "chat_message", "item", "substeps", "project"]) {
     es.addEventListener(type, (ev: MessageEvent) => {
       let data: unknown;
       try {
@@ -857,13 +873,17 @@ export function subscribeSessions(onEvent: (type: "session" | "deleted", id: str
   );
 }
 
-/** Conversation items of one session as they change. */
-export function subscribeItems(sessionId: string, onItem: (item: ConvItem) => void, onOpen?: () => void): () => void {
+/** Conversation items of one session as they change, and the counts of its sub-agents' steps (key: the tool call). */
+export function subscribeItems(sessionId: string, onItem: (item: ConvItem) => void, onOpen?: () => void, onSub?: (key: string, sub: SubSteps) => void): () => void {
   return onEvents(
     {
       item: (d) => {
         const v = d as { id: string; item?: ConvItem };
         if (v.id === sessionId && v.item) onItem(v.item);
+      },
+      substeps: (d) => {
+        const v = d as { id: string; key?: string; sub?: SubSteps };
+        if (v.id === sessionId && v.key && v.sub) onSub?.(v.key, v.sub);
       },
     },
     onOpen,

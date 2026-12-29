@@ -68,6 +68,66 @@ func (r pgConversations) ListItems(ctx context.Context, sessionID, thread string
 	return scanItems(rows)
 }
 
+func (r pgConversations) ChatPage(ctx context.Context, sessionID, thread string, before int64, limit int) ([]*ConvItem, bool, error) {
+	// The page is picked by id first, so only the rows on it are read whole.
+	rows, err := r.pool.Query(ctx, `WITH top AS (
+			SELECT id, kind FROM conversation_items
+			WHERE session_id=$1 AND thread=$2 AND data->>'parent' IS NULL AND ($3 = 0 OR id < $3)
+			ORDER BY id DESC LIMIT $5
+		), page AS (
+			SELECT id, count(*) OVER () AS total,
+				count(*) FILTER (WHERE kind NOT IN ('tool', 'thinking')) OVER (ORDER BY id DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS newer
+			FROM top
+		)
+		SELECT i.id, i.session_id, i.thread, i.turn, i.key, i.kind, i.status, i.data, i.created_at, i.updated_at, page.total
+		FROM page JOIN conversation_items i ON i.id = page.id
+		WHERE page.newer < $4 ORDER BY i.id`, sessionID, thread, before, limit, MaxChatRows)
+	if err != nil {
+		return nil, false, mapErr(err)
+	}
+	defer rows.Close()
+	var out []*ConvItem
+	total := 0
+	for rows.Next() {
+		var it ConvItem
+		if err := rows.Scan(&it.ID, &it.SessionID, &it.Thread, &it.Turn, &it.Key, &it.Kind, &it.Status, &it.Data, &it.CreatedAt, &it.UpdatedAt, &total); err != nil {
+			return nil, false, mapErr(err)
+		}
+		out = append(out, &it)
+	}
+	return out, total > len(out) || total == MaxChatRows, mapErr(rows.Err())
+}
+
+func (r pgConversations) ChildItems(ctx context.Context, sessionID, thread, parent string) ([]*ConvItem, error) {
+	rows, err := r.pool.Query(ctx, `SELECT `+itemCols+` FROM conversation_items WHERE session_id=$1 AND thread=$2 AND data->>'parent'=$3 ORDER BY id`, sessionID, thread, parent)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return scanItems(rows)
+}
+
+func (r pgConversations) SubSteps(ctx context.Context, sessionID, thread string, parents []string) (map[string]*SubSteps, error) {
+	out := map[string]*SubSteps{}
+	if len(parents) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, `SELECT data->>'parent', count(*) FILTER (WHERE kind='tool'), count(*) FILTER (WHERE status='running'), max(updated_at)
+		FROM conversation_items WHERE session_id=$1 AND thread=$2 AND data->>'parent' = ANY($3) GROUP BY 1`, sessionID, thread, parents)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		var s SubSteps
+		if err := rows.Scan(&key, &s.Steps, &s.Running, &s.UpdatedAt); err != nil {
+			return nil, mapErr(err)
+		}
+		out[key] = &s
+	}
+	return out, mapErr(rows.Err())
+}
+
 func (r pgConversations) TurnItems(ctx context.Context, sessionID, thread, turn string) ([]*ConvItem, error) {
 	rows, err := r.pool.Query(ctx, `SELECT `+itemCols+` FROM conversation_items WHERE session_id=$1 AND thread=$2 AND turn=$3 ORDER BY id`, sessionID, thread, turn)
 	if err != nil {

@@ -384,6 +384,8 @@ func TestRestrictedToken(t *testing.T) {
 			{http.MethodHead, p, nil, want(http.StatusOK)},
 			{http.MethodGet, p + "/items", nil, want(http.StatusOK)},
 			{http.MethodGet, p + "/items?turn=t1", nil, want(http.StatusOK)},
+			{http.MethodGet, p + "/items?view=chat", nil, want(http.StatusOK)},
+			{http.MethodGet, p + "/items?view=chat&parent=x", nil, want(http.StatusOK)},
 			{http.MethodGet, p + "/files/" + file, nil, want(http.StatusOK)},
 			{http.MethodPost, p + "/inputs", map[string]any{"text": "second"}, want(http.StatusCreated)},
 			{http.MethodPatch, p + "/inputs/" + in, map[string]any{"text": "edited"}, want(http.StatusOK)},

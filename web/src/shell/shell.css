@@ -839,6 +839,19 @@
   font-size: 12.5px;
 }
 
+.cv-step .n {
+  flex: none;
+  font-size: 12.5px;
+}
+
+/* What a sub-agent did, under its step. */
+.cv-sub-steps {
+  margin: 0 12px 8px 19px;
+  border-left: 2px solid var(--sh-border);
+  max-height: 420px;
+  overflow: auto;
+}
+
 .cv-step.failed .t {
   color: var(--sh-danger);
 }
