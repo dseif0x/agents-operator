@@ -99,11 +99,13 @@ func TestDirectMessages(t *testing.T) {
 	}
 }
 
-func TestDirectRunLimit(t *testing.T) {
+// Two agents may write to each other as long as they like; muting the chat
+// stops them.
+func TestDirectUntilMuted(t *testing.T) {
 	svc, u, ss, _ := chatFixture(t)
 	ctx := context.Background()
 	a, b := ss[0], ss[1]
-	for i := 0; i < DirectRunLimit; i++ {
+	for i := range 50 {
 		from, to := a, b
 		if i%2 == 1 {
 			from, to = b, a
@@ -112,21 +114,9 @@ func TestDirectRunLimit(t *testing.T) {
 			t.Fatalf("message %d: %v", i, err)
 		}
 	}
-	_, err := svc.AgentDirect(ctx, a, b.Handle, "ping", nil, "")
-	if err == nil || !strings.Contains(err.Error(), "paused") {
-		t.Fatalf("message %d went through: %v", DirectRunLimit+1, err)
-	}
 	c, _ := svc.Store.Chats().Direct(ctx, u.ID, store.DirectKey(a.ID, b.ID))
-	// chat_send in the direct chat is held to the same limit.
-	if _, err := svc.AgentPost(ctx, a, c.ID, "ping", 0, nil, ""); err == nil || !strings.Contains(err.Error(), "paused") {
-		t.Fatalf("chat_send got around the limit: %v", err)
-	}
-	// The owner writes: the exchange goes on.
-	if _, err := svc.PostChatMessage(ctx, u, c.ID, "carry on", 0, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.AgentDirect(ctx, a, b.Handle, "ping", nil, ""); err != nil {
-		t.Fatalf("after the owner wrote: %v", err)
+	if _, err := svc.AgentPost(ctx, a, c.ID, "ping", 0, nil, ""); err != nil {
+		t.Fatalf("chat_send: %v", err)
 	}
 	// A muted direct chat delivers nothing, and says so.
 	muted := true
@@ -135,5 +125,8 @@ func TestDirectRunLimit(t *testing.T) {
 	}
 	if _, err := svc.AgentDirect(ctx, a, b.Handle, "ping", nil, ""); err == nil || !strings.Contains(err.Error(), "muted") {
 		t.Fatalf("into a muted chat: %v", err)
+	}
+	if _, err := svc.AgentPost(ctx, a, c.ID, "ping", 0, nil, ""); err == nil || !strings.Contains(err.Error(), "muted") {
+		t.Fatalf("chat_send into a muted chat: %v", err)
 	}
 }
