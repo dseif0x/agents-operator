@@ -21,14 +21,9 @@ import (
 //     sends nor receives;
 //   - a message to a stopped session waits in its queue: nothing starts a
 //     session but its owner;
-//   - after DirectRunLimit messages between the two agents without a word
-//     from the owner, sending pauses until the owner writes in the chat;
 //   - the owner sees every direct chat among their chats and can mute or
-//     delete it.
-
-// DirectRunLimit is how many messages in a row two agents may exchange in
-// their direct chat before the owner has to say something there.
-const DirectRunLimit = 20
+//     delete it. There is no limit on how long two agents write to each
+//     other: muting is what stops them.
 
 // AgentPeer is another session of the owner, as agents_list shows it.
 type AgentPeer struct {
@@ -200,8 +195,7 @@ func (s *Service) directChat(ctx context.Context, a, b *store.Session) (*store.C
 }
 
 // directGate refuses a message by author in the direct chat c when the
-// owner muted the chat or one of the two, or when the two agents have
-// written DirectRunLimit messages in a row without the owner.
+// owner muted the chat or one of the two.
 func (s *Service) directGate(ctx context.Context, c *store.Chat, author *store.Session) error {
 	if c.DirectKey == "" {
 		return nil
@@ -218,18 +212,5 @@ func (s *Service) directGate(ctx context.Context, c *store.Chat, author *store.S
 			return &ValidationError{"your owner muted a member of this direct chat; nothing is delivered. Ask them in your conversation."}
 		}
 	}
-	last, err := s.Store.Chats().Messages(ctx, c.ID, 0, 0, DirectRunLimit)
-	if err != nil {
-		return err
-	}
-	if len(last) < DirectRunLimit {
-		return nil
-	}
-	for _, m := range last {
-		if m.AuthorSession == "" {
-			return nil
-		}
-	}
-	return &ValidationError{fmt.Sprintf("paused: you two have exchanged %d messages in a row without your owner. "+
-		"Tell your owner where things stand in your conversation; they resume the exchange by writing in the chat %q.", DirectRunLimit, c.Name)}
+	return nil
 }
