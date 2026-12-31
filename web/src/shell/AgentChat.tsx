@@ -469,9 +469,17 @@ export function parseChatPrompt(text: string): ChatPromptMsg[] {
   for (const part of parts) {
     const nl = part.indexOf("\n");
     const head = nl >= 0 ? part.slice(0, nl) : part;
-    const m = head.match(/^"(.*)" · message #(\d+) · from (.+?) · (addressed to you: please answer|@everyone: everyone is asked to answer|to everyone: answer only if you have something to add)(?: · in reply to #(\d+))?$/);
+    const m = head.match(/^"(.*)" · message #(\d+) · from (.+?) · ([^·]+?)(?: · in reply to #(\d+))?$/);
     if (!m) return [];
-    const address = m[4].startsWith("addressed") ? "to you" : m[4].startsWith("@everyone") ? "@everyone" : "to everyone";
+    // One this version does not know yet counts as "to everyone": the
+    // marker then only says less.
+    const address = m[4].startsWith("a direct message")
+      ? "direct"
+      : m[4].startsWith("addressed")
+        ? "to you"
+        : m[4].startsWith("@everyone")
+          ? "@everyone"
+          : "to everyone";
     out.push({ chat: m[1], id: m[2], from: m[3], address, replyTo: m[5], text: (nl >= 0 ? part.slice(nl + 1) : "").trim() });
   }
   return out;
@@ -482,7 +490,8 @@ export function parseChatPrompt(text: string): ChatPromptMsg[] {
 function ChatMarker({ item, msgs }: { item: ConvItem; msgs: ChatPromptMsg[] }) {
   const [open, setOpen] = useState(false);
   const first = msgs[0];
-  const chats = [...new Set(msgs.map((m) => m.chat))];
+  // A direct chat is named after both handles; who wrote says enough.
+  const chats = [...new Set(msgs.map((m) => (m.address === "direct" ? "Direct message" : m.chat)))];
   const who = [...new Set(msgs.map((m) => m.from.replace(/ \(@[^)]*\)$/, "")))];
   return (
     <div class="cv-routine cv-chatmsg">
@@ -491,7 +500,7 @@ function ChatMarker({ item, msgs }: { item: ConvItem; msgs: ChatPromptMsg[] }) {
         <b>{chats.join(", ")}</b>
         <span>· {who.join(", ")}</span>
         <span>· {msgs.length === 1 ? `#${first.id}` : `${msgs.length} messages`}</span>
-        {msgs.some((m) => m.address !== "to everyone") && <span>· {msgs.some((m) => m.address === "to you") ? "to this agent" : "@everyone"}</span>}
+        {msgs.some((m) => m.address === "to you") ? <span>· to this agent</span> : msgs.some((m) => m.address === "@everyone") && <span>· @everyone</span>}
         <span>· {shortTime(item.created_at)}</span>
         <Icon name={open ? "chevronDown" : "chevronRight"} size={13} />
       </button>
@@ -502,7 +511,7 @@ function ChatMarker({ item, msgs }: { item: ConvItem; msgs: ChatPromptMsg[] }) {
               <div class="cv-chatmsg-meta">
                 {m.from} · #{m.id}
                 {m.replyTo && <> · reply to #{m.replyTo}</>}
-                {chats.length > 1 && <> · {m.chat}</>}
+                {chats.length > 1 && <> · {m.address === "direct" ? "direct message" : m.chat}</>}
               </div>
               <div class="cv-md" dangerouslySetInnerHTML={{ __html: renderMessage(m.text, []) }} />
             </div>
